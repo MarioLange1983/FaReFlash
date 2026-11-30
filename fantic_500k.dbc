@@ -1,0 +1,395 @@
+VERSION "1.0"
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: ECU ABS DASH GATEWAY EV_BMS TESTER
+
+BO_ 304 ECU_Load_0x130: 1 ECU
+ SG_ Engine_Load : 0|8@1+ (1,0) [0|100] "%" GATEWAY,DASH
+
+BO_ 339 ABS_Status_0x153: 8 ABS
+ SG_ ABS_153_B0_Bit0 : 0|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ ABS_Disabled_Or_Lamp : 1|1@1+ (1,0) [0|1] "" GATEWAY,DASH
+ SG_ ABS_153_AliveCounter : 48|4@1+ (1,0) [0|14] "" GATEWAY
+ SG_ ABS_153_CRC8 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 512 ECU_Status_0x200: 8 ECU
+ SG_ Throttle_Grip_12b : 0|16@1+ (0.0244140625,0) [0|100] "%" GATEWAY,DASH
+ SG_ ECU_200_Byte2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU_200_AliveCounter : 48|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ ECU_200_CRC8 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 544 EXT_Msg_0x220: 8 ECU
+ SG_ EXT_220_AliveCounter : 48|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ EXT_220_Flag_2b : 52|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ EXT_220_CRC8 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 595 ABS_Measure_0x253: 8 ABS
+ SG_ ABS_253_CRC8 : 0|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ABS_253_AliveCounter : 8|4@1+ (1,0) [0|14] "" GATEWAY
+ SG_ ABS_253_Value_Scaled : 55|16@0+ (0.0185,0) [0|1212.4] "" GATEWAY
+
+BO_ 608 ABS_WheelSpeed_0x260: 8 ABS
+ SG_ ABS_260_CRC8 : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ Wheel1_Speed_Raw : 23|16@0+ (0.01,0) [0|655.35] "km/h" GATEWAY,DASH,ECU
+ SG_ Wheel2_Speed_Raw : 39|16@0+ (0.01,0) [0|655.35] "km/h" GATEWAY,DASH,ECU
+ SG_ ABS_260_Status0 : 48|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ABS_260_Status1 : 50|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ABS_260_Status2 : 52|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ABS_260_Status3 : 54|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ABS_260_AliveCounter : 56|4@1+ (1,0) [0|14] "" GATEWAY
+
+BO_ 609 ABS_Aux1_0x261: 8 ABS
+ SG_ ABS_261_Val1 : 7|16@0+ (1,0) [0|65535] "" GATEWAY
+ SG_ ABS_261_Val2 : 23|16@0+ (1,0) [0|65535] "" GATEWAY
+ SG_ ABS_261_AliveCounter : 48|4@1+ (1,0) [0|14] "" GATEWAY
+ SG_ ABS_261_CRC8 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 610 ABS_Aux2_0x262: 8 ABS
+ SG_ ABS_262_Val1 : 7|16@0+ (1,0) [0|65535] "" GATEWAY
+ SG_ ABS_262_Val2 : 23|16@0+ (1,0) [0|65535] "" GATEWAY
+ SG_ ABS_262_AliveCounter : 48|4@1+ (1,0) [0|14] "" GATEWAY
+ SG_ ABS_262_CRC8 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 768 ECU_P1_Status_0x300: 8 ECU
+ SG_ ECU_300_Flag0_2b : 0|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ECU_300_Flag2_1b : 16|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ ECU_300_Byte6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 784 ECU_Engine_0x310: 8 ECU
+ SG_ Coolant_Temp : 0|8@1+ (1,-40) [-40|215] "degC" GATEWAY,DASH
+ SG_ Air_Or_Aux_Temp : 8|8@1+ (1,-40) [-40|215] "degC" GATEWAY,DASH
+ SG_ Engine_RPM : 16|16@1+ (1,0) [0|20000] "rpm" GATEWAY,DASH
+ SG_ ECU_310_B4_Bit0 : 32|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ ECU_310_Switch_Bits : 34|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ Gear_Secondary_Or_P1 : 36|3@1+ (1,0) [0|7] "" GATEWAY
+ SG_ Sidestand_Up : 39|1@1+ (1,0) [0|1] "" GATEWAY,DASH
+ SG_ Throttle_TPS : 40|8@1+ (0.3921568627,0) [0|100] "%" GATEWAY,DASH
+ SG_ Battery_Voltage_1 : 48|8@1+ (0.0705,0) [0|17.98] "V" GATEWAY,DASH
+ SG_ Battery_Voltage_2 : 56|8@1+ (0.0705,0) [0|17.98] "V" GATEWAY
+
+BO_ 853 P1_Odometer_0x355: 8 DASH
+ SG_ P1_Odometer_Raw : 0|32@1+ (1,0) [0|4294967295] "" GATEWAY
+
+BO_ 854 P1_Speed_0x356: 8 ABS
+ SG_ P1_Speed_Ch0 : 7|16@0+ (0.01,0) [0|655.35] "km/h" GATEWAY
+ SG_ P1_Speed_Ch1 : 23|16@0+ (0.01,-163.8) [-163.8|491.55] "" GATEWAY
+ SG_ P1_Speed_Ch2 : 39|16@0+ (0.01,-163.8) [-163.8|491.55] "" GATEWAY
+ SG_ P1_Valid_Ch0 : 48|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ P1_Valid_Ch1 : 50|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ P1_Valid_Ch2 : 52|1@1+ (1,0) [0|1] "" GATEWAY
+
+BO_ 1024 DASH_Indicators_0x400: 8 DASH
+ SG_ ABS_Button_Pressed : 0|1@1+ (1,0) [0|1] "" GATEWAY,ABS
+ SG_ ABS_Hold_Request : 1|1@1+ (1,0) [0|1] "" GATEWAY,ABS
+ SG_ DASH_400_B0_Bits2_3 : 2|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ Neutral_Switch : 4|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DASH_400_B0_Bits5_6 : 5|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ Hazard_Switch : 7|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ Mode_Button_Pressed : 8|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DASH_400_B1_Bit1 : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Turn_Left_Switch : 10|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ Turn_Left_Lamp : 11|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ Turn_Right_Switch : 12|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ Turn_Right_Lamp : 13|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DASH_400_B1_Bits6_7 : 14|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ DASH_400_B2_Low5 : 16|5@1+ (1,0) [0|31] "" Vector__XXX
+ SG_ DASH_400_ADC_11b : 21|11@1+ (1,0) [0|2047] "" Vector__XXX
+ SG_ DASH_400_B4_B5_LE : 32|16@1+ (1,0) [0|65535] "" Vector__XXX
+
+BO_ 1280 DASH_Telemetry_0x500: 8 DASH
+ SG_ Gear_Primary : 0|8@1+ (1,0) [0|6] "" GATEWAY
+ SG_ DASH_500_B1_Bits0_2 : 8|3@1+ (1,0) [0|7] "" GATEWAY
+ SG_ DASH_500_B1_Bits4_5 : 12|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ DASH_500_B1_Bit6 : 14|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ Fuel_Counter_9b : 16|9@1+ (1,0) [0|511] "" GATEWAY
+ SG_ DASH_500_Status_Bit1 : 25|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DASH_500_B3_Bits2_4 : 26|3@1+ (1,0) [0|7] "" GATEWAY
+ SG_ DASH_500_Status_Bits5_6 : 29|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ Fuel_Metric_Fine : 32|8@1+ (0.1,0) [0|25.5] "" GATEWAY
+ SG_ Total_Odometer_km : 40|20@1+ (0.125,0) [0|131071.875] "km" GATEWAY
+
+BO_ 1776 GW_Heartbeat_0x6F0: 8 GATEWAY
+ SG_ GW_BLE_OpState : 0|2@1+ (1,0) [0|3] "" ECU,DASH
+ SG_ GW_Fault_OtherDTC : 2|1@1+ (1,0) [0|1] "" ECU,DASH
+ SG_ GW_Fault_Overtemp : 3|1@1+ (1,0) [0|1] "" ECU,DASH
+ SG_ GW_AliveCounter : 4|4@1+ (1,0) [0|15] "" ECU,DASH
+ SG_ GW_Model_ID : 8|8@1+ (1,0) [0|255] "" ECU,DASH
+ SG_ GW_Supply_Ubatt : 23|12@0+ (0.005,0) [0|20.475] "V" ECU,DASH
+ SG_ GW_BLE_DetailState : 32|4@1+ (1,0) [0|15] "" ECU,DASH
+ SG_ GW_VIN_State : 36|4@1+ (1,0) [0|15] "" ECU,DASH
+ SG_ GW_CRC8_Poly97 : 56|8@1+ (1,0) [0|255] "" ECU,DASH
+
+BO_ 1777 GW_Diag_0x6F1: 8 GATEWAY
+ SG_ GW_Running_Partition : 0|2@1+ (1,0) [0|3] "" TESTER
+ SG_ GW_Boot_Partition : 2|2@1+ (1,0) [0|3] "" TESTER
+ SG_ GW_6F1_AliveCounter : 4|4@1+ (1,0) [0|15] "" TESTER
+ SG_ GW_BLE_Substate : 8|4@1+ (1,0) [0|15] "" TESTER
+ SG_ GW_BLE_StreamFlags : 12|4@1+ (1,0) [0|15] "" TESTER
+ SG_ GW_Chip_Temp : 16|8@1+ (0.4,-10) [-10|92] "degC" TESTER
+ SG_ GW_6F1_CRC8_Poly97 : 56|8@1+ (1,0) [0|255] "" TESTER
+
+BO_ 1824 VCU_UDS_Req_0x720: 8 GATEWAY
+ SG_ VCU720_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" EV_BMS
+ SG_ VCU720_PCI_Type : 4|4@1+ (1,0) [0|3] "" EV_BMS
+ SG_ VCU720_UDS_SID : 8|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B2 : 16|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B3 : 24|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B4 : 32|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B5 : 40|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B6 : 48|8@1+ (1,0) [0|255] "" EV_BMS
+ SG_ VCU720_UDS_B7 : 56|8@1+ (1,0) [0|255] "" EV_BMS
+
+BO_ 1832 VCU_UDS_Resp_0x728: 8 EV_BMS
+ SG_ VCU728_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ VCU728_PCI_Type : 4|4@1+ (1,0) [0|3] "" GATEWAY
+ SG_ VCU728_UDS_SID : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B3 : 24|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B4 : 32|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B5 : 40|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ VCU728_UDS_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 1920 GW_UDS_Req_0x780: 8 TESTER
+ SG_ GW780_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ GW780_PCI_Type : 4|4@1+ (1,0) [0|3] "" GATEWAY
+ SG_ GW780_UDS_SID : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B3 : 24|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B4 : 32|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B5 : 40|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ GW780_UDS_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 1925 GW_UDS_Resp_0x785: 8 GATEWAY
+ SG_ GW785_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" TESTER
+ SG_ GW785_PCI_Type : 4|4@1+ (1,0) [0|3] "" TESTER
+ SG_ GW785_UDS_SID : 8|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B2 : 16|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B3 : 24|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B4 : 32|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B5 : 40|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B6 : 48|8@1+ (1,0) [0|255] "" TESTER
+ SG_ GW785_UDS_B7 : 56|8@1+ (1,0) [0|255] "" TESTER
+
+BO_ 1952 ECU_UDS_Req_0x7A0: 8 GATEWAY
+ SG_ ECU7A0_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" ECU
+ SG_ ECU7A0_PCI_Type : 4|4@1+ (1,0) [0|3] "" ECU
+ SG_ ECU7A0_UDS_SID : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B2 : 16|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B3 : 24|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B4 : 32|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B5 : 40|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B6 : 48|8@1+ (1,0) [0|255] "" ECU
+ SG_ ECU7A0_UDS_B7 : 56|8@1+ (1,0) [0|255] "" ECU
+
+BO_ 1960 ECU_UDS_Resp_0x7A8: 8 ECU
+ SG_ ECU7A8_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ ECU7A8_PCI_Type : 4|4@1+ (1,0) [0|3] "" GATEWAY
+ SG_ ECU7A8_UDS_SID : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B3 : 24|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B4 : 32|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B5 : 40|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ ECU7A8_UDS_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 2000 DASH_UDS_Req_0x7D0: 8 GATEWAY
+ SG_ DASH7D0_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" DASH
+ SG_ DASH7D0_PCI_Type : 4|4@1+ (1,0) [0|3] "" DASH
+ SG_ DASH7D0_UDS_SID : 8|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B2 : 16|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B3 : 24|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B4 : 32|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B5 : 40|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B6 : 48|8@1+ (1,0) [0|255] "" DASH
+ SG_ DASH7D0_UDS_B7 : 56|8@1+ (1,0) [0|255] "" DASH
+
+BO_ 2005 DASH_UDS_Resp_0x7D5: 8 DASH
+ SG_ DASH7D5_PCI_Low4 : 0|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ DASH7D5_PCI_Type : 4|4@1+ (1,0) [0|3] "" GATEWAY
+ SG_ DASH7D5_UDS_SID : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B3 : 24|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B4 : 32|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B5 : 40|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ DASH7D5_UDS_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 2015 OBD_Func_Req_0x7DF: 8 GATEWAY
+ SG_ OBD7DF_Len : 0|4@1+ (1,0) [0|7] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_PCI_Type : 4|4@1+ (1,0) [0|3] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_Service : 8|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_PID : 16|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_B3 : 24|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_B4 : 32|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_B5 : 40|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_B6 : 48|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+ SG_ OBD7DF_B7 : 56|8@1+ (1,0) [0|255] "" ECU,DASH,GATEWAY
+
+BO_ 2016 OBD_ECU_Req_0x7E0: 8 TESTER
+ SG_ OBD7E0_Len : 0|4@1+ (1,0) [0|7] "" ECU
+ SG_ OBD7E0_PCI_Type : 4|4@1+ (1,0) [0|3] "" ECU
+ SG_ OBD7E0_Service : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_PID : 16|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_B3 : 24|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_B4 : 32|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_B5 : 40|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_B6 : 48|8@1+ (1,0) [0|255] "" ECU
+ SG_ OBD7E0_B7 : 56|8@1+ (1,0) [0|255] "" ECU
+
+BO_ 2024 OBD_ECU_Resp_0x7E8: 8 ECU
+ SG_ OBD7E8_Len : 0|4@1+ (1,0) [0|7] "" GATEWAY,TESTER
+ SG_ OBD7E8_PCI_Type : 4|4@1+ (1,0) [0|3] "" GATEWAY,TESTER
+ SG_ OBD7E8_Mode : 8|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_PID : 16|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_Data_A : 24|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_Data_B : 32|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_Data_C : 40|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_Data_D : 48|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+ SG_ OBD7E8_Pad : 56|8@1+ (1,0) [0|255] "" GATEWAY,TESTER
+
+BO_ 420 EV_Inverter_0x1A4: 8 EV_BMS
+ SG_ EV_1A4_B0 : 0|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_1A4_Temp_Offset10 : 8|8@1+ (1,-10) [-10|245] "degC" GATEWAY
+ SG_ EV_1A4_B2 : 16|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_1A4_B3_Bits0_1 : 24|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ EV_1A4_B3_Bit2 : 26|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B3_Bit3 : 27|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B3_Bit4 : 28|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B3_Bit5 : 29|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_Speed_x10 : 32|8@1+ (10,0) [0|2550] "" GATEWAY
+ SG_ EV_1A4_B5_Bit0 : 40|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit1 : 41|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit2 : 42|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit3 : 43|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit4 : 44|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit5 : 45|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_1A4_B5_Bit6 : 46|1@1+ (1,0) [0|1] "" GATEWAY
+
+BO_ 754 EV_BMS_0x2F2: 8 EV_BMS
+ SG_ EV_BMS_Voltage : 0|8@1+ (0.5,0) [0|127.5] "V" GATEWAY
+ SG_ EV_BMS_SoC : 8|8@1+ (1,0) [0|100] "%" GATEWAY
+ SG_ EV_BMS_Throttle_Or_Curr : 24|8@1+ (0.4,0) [0|102] "%" GATEWAY
+ SG_ EV_BMS_SoH : 32|8@1+ (1,0) [0|100] "%" GATEWAY
+ SG_ EV_2F2_B5_Bit0 : 40|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B5_Bit1 : 41|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B5_Bit2 : 42|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B5_Bit3 : 43|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B5_Bit4 : 44|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B5_Bits5_6 : 45|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ EV_2F2_B5_Bit7 : 47|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B6_Low4 : 48|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ EV_2F2_B6_Bit4 : 52|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B6_Bit5 : 53|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B6_Bit6 : 54|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B6_Bit7 : 55|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F2_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+BO_ 755 EV_Drive_0x2F3: 8 EV_BMS
+ SG_ EV_2F3_Temp_Offset127 : 0|8@1+ (1,-127) [-127|128] "degC" GATEWAY
+ SG_ EV_2F3_B1 : 8|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_2F3_B2_Bits0_2 : 16|3@1+ (1,0) [0|7] "" GATEWAY
+ SG_ EV_2F3_B2_Bit3 : 19|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F3_B2_Bit4 : 20|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_2F3_B2_Bits5_7 : 21|3@1+ (1,0) [0|7] "" GATEWAY
+ SG_ EV_2F3_B3 : 24|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_2F3_B4_Bit0 : 32|1@1+ (1,0) [0|1] "" GATEWAY
+
+BO_ 801 EV_Odo_0x321: 8 EV_BMS
+ SG_ EV_321_B0 : 0|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_321_B1_Bits0_1 : 8|2@1+ (1,0) [0|3] "" GATEWAY
+ SG_ EV_321_B1_Bit2 : 10|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_321_B1_Bit3 : 11|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ EV_321_B1_Bits4_7 : 12|4@1+ (1,0) [0|15] "" GATEWAY
+ SG_ EV_321_Odo_24b_BE : 23|24@0+ (1,0) [0|16777215] "" GATEWAY
+ SG_ EV_321_B5 : 40|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_321_B6 : 48|8@1+ (1,0) [0|255] "" GATEWAY
+ SG_ EV_321_B7 : 56|8@1+ (1,0) [0|255] "" GATEWAY
+
+CM_ "Independent community CAN-Bus DBC for Fantic 500 kbit/s motorcycles (Caballero 125/500, XMF/XEF 125, Electric/Issimo, Telemetry Gateway 0x6F0/0x6F1, UDS & OBD-II channels). Compatible with SavvyCAN and cantools.";
+CM_ BO_ 304 "Engine Load (50 Hz, real vehicle DLC=1; CAN emulator transmits DLC=8 with Byte 0 payload).";
+CM_ BO_ 339 "ABS Status Frame (100 Hz, synced 4-bit alive counter 0..14 + CRC-8). Byte 0 Bit 1 indicates ABS disabled / Offroad mode or startup self-test lamp.";
+CM_ BO_ 512 "ECU Status & High-Resolution Throttle Grip (100 Hz): Bytes 0..1 LE 0..4096 (100/4096 %/LSB), synced with 0x310 Throttle_TPS.";
+CM_ BO_ 595 "ABS Measured Value Frame (100 Hz, B6..B7 uint16 BE * 0.0185).";
+CM_ BO_ 608 "ABS Wheel Speeds & Wakeup Frame (100 Hz, Selective-Wake ID for Profiles 4/5/6). Wheel1_Speed_Raw * 1.08 corresponds to dashboard/BLE speed.";
+CM_ BO_ 609 "ABS Auxiliary Frame 1 (100 Hz, two uint16 BE values, 4-bit alive counter + CRC-8).";
+CM_ BO_ 610 "ABS Auxiliary Frame 2 (100 Hz, two uint16 BE values, 4-bit alive counter + CRC-8).";
+CM_ BO_ 784 "Primary Engine ECU Broadcast (100 Hz, Selective-Wake ID for Profile 1). Byte 5 = 0..255 (100/255 %/LSB); Byte 7 jumps to 0xFC right before killswitch/ignition ECU shutdown.";
+CM_ BO_ 1024 "Dashboard Indicator & Switch Broadcast (93 Hz, Caballero 125/500): Active-LOW turn signals (switch + 510ms lamp), hazard, mode/ABS buttons, neutral switch, plus 0.82s 11-bit ADC value in B2.b5..B3.";
+CM_ BO_ 1280 "Dashboard Telemetry Broadcast (93 Hz): Primary Gear, Fuel Counters, Total Odometer (0.125 km ticks).";
+CM_ BO_ 1776 "Gateway Heartbeat Broadcast (5 Hz, CRC-8 poly 0x97 over bytes 0..6, Byte 3 low nibble = 0).";
+CM_ BO_ 1777 "Gateway Extended Diagnostics Broadcast (5 Hz, optional diagnostic status, CRC-8 poly 0x97 over bytes 0..6).";
+CM_ BO_ 1824 "Gateway Active Tester -> Electric VCU Physical UDS Request (ISO-TP 15765-2, Electric Models 11/12).";
+CM_ BO_ 1832 "Electric VCU -> Gateway Physical UDS Response (ISO-TP 15765-2, Electric Models 11/12).";
+CM_ BO_ 1920 "Tester -> Gateway Physical UDS Diagnostics Request (ISO-TP 15765-2 / ISO 14229).";
+CM_ BO_ 1925 "Gateway -> Tester Physical UDS Diagnostics Response (ISO-TP 15765-2, 0x55 padding).";
+CM_ BO_ 1952 "Gateway Active Tester -> Primary Engine ECU Physical UDS Request (VIN 0xF190, DTC 0x19 0x02, ClearDTC 0x14).";
+CM_ BO_ 1960 "Primary Engine ECU -> Gateway Physical UDS Response (ISO-TP 15765-2).";
+CM_ BO_ 2000 "Gateway Active Tester -> Dashboard Physical UDS Request (Service/Trip DIDs 0x0100..0x010A, DTC 0x19 0x02, ClearDTC 0x14).";
+CM_ BO_ 2005 "Dashboard -> Gateway Physical UDS Response (ISO-TP 15765-2).";
+CM_ BO_ 2015 "Functional Broadcast OBD-II / UDS Request (Mode 0x01 live polling & UDS 0x14 ClearDTC).";
+CM_ BO_ 2016 "Tester -> Engine ECU Physical OBD-II Request (ISO-TP 15765-2).";
+CM_ BO_ 2024 "Engine ECU -> Gateway/Tester Standard OBD-II Mode 0x01 Response (PIDs 0x00/0x04/0x05/0x0B/0x0C/0x0D/0x0E/0x0F/0x11/0x20/0x40/0x42).";
+
+VAL_ 339 ABS_Disabled_Or_Lamp 0 "Active/OK" 1 "Disabled/Offroad/SelfTest" ;
+VAL_ 784 Sidestand_Up 0 "Down (Deployed)" 1 "Up (Retracted)" ;
+VAL_ 1024 ABS_Button_Pressed 0 "Pressed" 1 "Released" ;
+VAL_ 1024 ABS_Hold_Request 0 "Hold_Active" 1 "Idle" ;
+VAL_ 1024 Neutral_Switch 0 "Neutral" 1 "In_Gear" ;
+VAL_ 1024 Hazard_Switch 0 "Hazard_On" 1 "Off" ;
+VAL_ 1024 Mode_Button_Pressed 0 "Pressed" 1 "Released" ;
+VAL_ 1024 Turn_Left_Switch 0 "On" 1 "Off" ;
+VAL_ 1024 Turn_Left_Lamp 0 "Lit" 1 "Dark" ;
+VAL_ 1024 Turn_Right_Switch 0 "On" 1 "Off" ;
+VAL_ 1024 Turn_Right_Lamp 0 "Lit" 1 "Dark" ;
+VAL_ 1280 Gear_Primary 0 "Neutral" 1 "1st" 2 "2nd" 3 "3rd" 4 "4th" 5 "5th" 6 "6th" ;
+VAL_ 1776 GW_BLE_OpState 0 "Connected/Streaming" 1 "Disabled/Standby" 2 "Advertising/Ready" ;
+VAL_ 1776 GW_VIN_State 0 "Waiting" 1 "OK" 2 "Mismatch" ;
+VAL_ 1776 GW_BLE_DetailState 0 "Off (Calib)" 1 "Off (DID)" 2 "Connected" 3 "Streaming" 4 "Ready/Adv" 5 "Idle/Standby" ;
+VAL_ 1776 GW_Model_ID 1 "XMF/XEF 125" 4 "Caballero 500" 5 "Caballero 125" 6 "Combustion Reserved" 11 "Electric 1" 12 "Electric 2" ;
+VAL_ 1777 GW_Running_Partition 1 "factory" 2 "ota_0" 3 "ota_1" ;
+VAL_ 1777 GW_Boot_Partition 1 "factory" 2 "ota_0" 3 "ota_1" ;
+VAL_ 1777 GW_BLE_Substate 0 "Disconnected" 1 "Connected" ;
+VAL_ 1777 GW_BLE_StreamFlags 0 "Idle" 5 "Live+Diag" 8 "Live" 9 "Diag" ;
+VAL_ 1920 GW780_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 1925 GW785_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 1952 ECU7A0_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 1960 ECU7A8_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 2000 DASH7D0_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 2005 DASH7D5_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 2015 OBD7DF_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 2015 OBD7DF_PID 0 "Supported_01_20" 4 "Engine_Load" 5 "Coolant_Temp" 11 "Intake_MAP" 12 "Engine_RPM" 13 "Vehicle_Speed" 14 "Timing_Advance" 15 "Intake_Air_Temp" 17 "Throttle_Pos" 32 "Supported_21_40" 64 "Supported_41_60" 66 "Control_Mod_Volt" ;
+VAL_ 2024 OBD7E8_PCI_Type 0 "SingleFrame" 1 "FirstFrame" 2 "ConsecutiveFrame" 3 "FlowControl" ;
+VAL_ 2024 OBD7E8_PID 0 "Supported_01_20" 4 "Engine_Load" 5 "Coolant_Temp" 11 "Intake_MAP" 12 "Engine_RPM" 13 "Vehicle_Speed" 14 "Timing_Advance" 15 "Intake_Air_Temp" 17 "Throttle_Pos" 32 "Supported_21_40" 64 "Supported_41_60" 66 "Control_Mod_Volt" ;
