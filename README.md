@@ -74,7 +74,7 @@ The OEM gateway hardware is built around an **Espressif ESP32-C3-MINI-1** (160 M
 | **End-User OTA Updates (Web & BLE)** | ❌ CAN-bus only | ✅ Web-OTA via browser (~4 s) & BLE-OTA |
 | **ISO-TP / UDS Bounds Checking** | ⚠️ Limited FF length validation | ✅ Strict length & bounds checks |
 | **Selective-Wake Power-Off** | ✅ Supported | ✅ Supported + active-BLE sleep guard |
-| **NVS Backup & Restore (`nvs_es`)** | ❌ Not available | ✅ 1-click download/restore in Web UI |
+| **NVS Backup & Restore (`nvs_es`)** | ❌ Not available | ✅ 1-click download/restore in Web UI & CAN CLI |
 
 ---
 
@@ -84,15 +84,15 @@ Below is a technical overview of all core FaReFlash features and how they are en
 
 | Feature | How It Is Implemented |
 | :--- | :--- |
-| **1. OEM-Compatible BLE Gateway (`0xE550`)** | Built on Espressif Bluedroid GATT Server exposing characteristics `0xE5C0`–`0xE5C4`, CRC-8 OpenSafety (`0x2F`) framing, CRC-16/MODBUS Security Access (`0x27`), dynamic C3 telemetry (`0xFD10`) and C4 DTC streaming (`0xFD11`), plus shortened 2.0 s link supervision timeout for instant reconnect after app restarts. |
+| **1. OEM-Compatible BLE Gateway (`0xE550`)** | Built on Espressif NimBLE GATT Server exposing characteristics `0xE5C0`–`0xE5C4`, CRC-8 OpenSafety (`0x2F`) framing, CRC-16/MODBUS Security Access (`0x27`), dynamic C3 telemetry (`0xFD10`) and C4 DTC streaming (`0xFD11`), plus shortened 2.0 s link supervision timeout for instant reconnect after app restarts. |
 | **2. Autonomous Blackbox (`0xEE12` / `0xEE13`)** | Runs at 5 Hz inside the gateway heartbeat loop. **Cranking & Charging Analyzer** detects starter voltage drops (`< 11.4 V` while engine starts), measures minimum cranking voltage, and tracks alternator charging voltage above 2,500 RPM (`OK / Weak / Low`). **Lifetime Engine Stats** accumulate engine run time, cold starts, peak RPM, and max coolant temp purely in RAM and flush to NVS only on sleep/shutdown or every 30 min of engine operation. **Freeze-Frame Ring** captures an 8-slot snapshot (RPM, speed, coolant, TPS, gear, `Ubatt`, chip temp, odometer, timestamp) on every newly appearing ECU DTC (`0x59 0x02`) or critical event (over-temp / brownout). Strictly stored in ESP-IDF's default `nvs` partition (`"blackbox"` namespace) — OEM `nvs_es` is never touched — with deduplication (existing DTC updates counter/timestamp in place), 60 s cooldown, and max 5 flash commits per ignition cycle to protect flash endurance. |
 | **3. Wireless CAN-Bridge (`SavvyCAN / GVRET`)** | Optional TCP server on **Port 23** implementing the binary **GVRET** protocol (`0xE7` / `0xF1`). Disabled by default (`0 B` RAM/CPU overhead). When enabled in the Web Cockpit's **`🔌 Bridge`** tab, a dedicated FreeRTOS task and 64-frame non-blocking ring queue stream live TWAI frames to desktop tools like **SavvyCAN**. Starts **Read-Only** by default; CAN transmission requires an explicit expert toggle (auto-resets to Read-Only on disconnect/disable). Auto-stops when Wi-Fi shuts down or after 10 minutes without a TCP client. |
 | **4. On-Demand Wi-Fi SoftAP + Thermal & Brownout Guard (`0xFD0E`)** | SoftAP is **OFF by default at boot** to keep heat and current draw minimal in the potted housing. Activated on demand from **Fantic Analyzer** (`0x2E 0xFD0E 0x01`) or CAN (`--wifi-mode on`) with a 10-minute inactivity auto-off timer. A 1 Hz supervisor caps TX power to **13.0 dBm**, throttles to **8.5 dBm** at `≥ 62 °C`, and shuts down Wi-Fi with lockout (`NRC 0x22`) at `≥ 68 °C` (`76 °C` during active Web-OTA; release `≤ 60 °C`) or when OEM `GPIO0` ADC `Ubatt < 11.2 V` for `≥ 2 s` (release `≥ 11.8 V`). |
-| **5. Browser Diagnostic Cockpit & Bit-Finder** | Embedded single-page HTML/JS app served via `esp_http_server` with mDNS + UDP DNS fallback (`http://fareflash.local` / `192.168.4.1`) in 4 languages (`DE / EN / FR / ES`). The **CAN Monitor** feeds a lock-free ring buffer polled by the browser; Matrix, Trace (50k frames), `.csv`/`.log` export, and the **SavvyCAN-style `🔍 Bit-Finder`** (3-second baseline noise masking) execute entirely client-side in JavaScript for zero extra MCU load. |
+| **5. Browser Diagnostic Cockpit & Bit-Finder** | Embedded single-page HTML/JS app (`gzip -9` compressed at build time, served with `Content-Encoding: gzip`) via `esp_http_server` over the **WPA2-PSK** SoftAP with mDNS + UDP DNS fallback (`http://fareflash.local` / `192.168.4.1`) in 4 languages (`DE / EN / FR / ES`). The **CAN Monitor** feeds a ring buffer polled by the browser; Matrix, Trace (50k frames), `.csv`/`.log` export, and the **SavvyCAN-style `🔍 Bit-Finder`** (3-second baseline noise masking) execute entirely client-side in JavaScript for zero extra MCU load. |
 | **6. Extended OBD-II Mode `0x01` Telemetry (`0xEE20`–`0xEE24`)** | A lightweight round-robin poller queries standard OBD-II PIDs (`0x0B` MAP, `0x0D` Speed, `0x0E` Timing Advance, `0x0F` IAT, `0x04`/`0x05`/`0x0C`/`0x11`/`0x42`) on `0x7DF → 0x7E8` at low bus load, caching values with a valid-PID bitmask (`0xEE20`) that can be subscribed directly inside the existing `0xE5C3` BLE live stream. |
 | **7. Gateway Health, ADC Voltage & Internal DTCs (`0x6F0` / `0xEE11`)** | Samples the ESP32-C3 internal temperature sensor and the OEM voltage divider on `ADC1_CH0` (`GPIO0`, 12-bit curve-fitting calibration) to populate the 200 ms `0x6F0` CAN heartbeat (`5 mV/LSB`) and expose chip temperature, peak temperature, and all 6 OEM NVS DTC slots via `0xEE11` and Web UI. |
-| **8. Dual-Slot OTA (Web, BLE & CAN) + Safety Guards** | Supports firmware updates over **HTTP Web-OTA** (~4 s), **BLE-OTA** (non-blocking `OTA_WITH_SEQUENTIAL_WRITES` erase so BLE never drops), and **CAN UDS** (`0x780 → 0x785`). Validates the ESP32-C3 image header before touching flash, preserves `nvs_es` (serial & calibration), and `fantic_can_flasher.py` aborts CAN flashing below **`12.0 V`** supply voltage (`0x6F0`). |
-| **9. Hardened CAN/ISO-TP & Selective-Wake Sleep Guard** | Enforces strict ISO 15765-2 frame length/bounds checks and ISO 14229-1 functional NRC suppression on `0x7DF`. Drives the **TI TCAN1146** SBC over SPI2 for selective-wake power-off (`0xFD07 = 1`) after 10 s of CAN silence while inhibiting shutdown whenever a BLE client is actively connected. |
+| **8. Dual-Slot OTA (Web, BLE & CAN) + Safety Guards** | Supports firmware updates over **HTTP Web-OTA** (~4 s), **BLE-OTA** (non-blocking `OTA_WITH_SEQUENTIAL_WRITES` erase so BLE never drops), and **CAN UDS** (`0x780 → 0x785`). Validates the ESP32-C3 image header and thermal/voltage guards before touching flash, preserves `nvs_es` (serial & calibration), and `fantic_can_flasher.py` aborts CAN flashing below **`12.0 V`** supply voltage (`0x6F0`). |
+| **9. Hardened CAN/ISO-TP Stack** | Enforces strict ISO 15765-2 frame length/bounds checks, asynchronous multi-frame TX pacing (keeps CAN RX non-blocking under ~950 fps bus load), and ISO 14229-1 functional NRC suppression on `0x7DF`. |
 
 ---
 
@@ -111,7 +111,7 @@ Below is a technical overview of all core FaReFlash features and how they are en
   * **Matrix Mode:** Real-time per-ID view with byte-change highlighting and cycle time (`Δt ms`).
   * **Trace Mode:** Chronological raw CAN frame log (up to 50,000 frames in browser memory) with ID filtering (`310, 500, 780-7DF, !6F0`) and export to SavvyCAN `.csv` or `candump .log`.
   * **Interactive `🔍 Bit-Finder` (SavvyCAN-style):** Runs 100% in your browser (zero extra load on the module). Click **Baseline (3s)** hands-off to automatically mask noisy bits (alive counters, CRCs, RPM jitter), then operate any lever or switch (clutch, brake, gear, turn signal) to highlight the exact changing byte and bit (`0→1` green, `1→0` red, toggled yellow) in real time.
-* **Firmware & Config Tabs:** Dual-slot Web-OTA updater with binary header validation, NVS backup/restore, vehicle profile selection, and Wi-Fi SSID/password customization.
+* **Firmware & Config Tabs:** Dual-slot Web-OTA updater with binary header & thermal/voltage validation, NVS (`nvs_es`) backup/restore, vehicle profile selection, and Wi-Fi SSID/password customization.
 * **On-Demand Wi-Fi with Thermal & Brownout Protection:** To keep the sealed OEM module cool and prevent voltage-regulator brownouts, the Wi-Fi SoftAP is **OFF by default** at boot and activated on demand from **Fantic Analyzer** (Module card switch via `0xFD0E`) or over CAN (`--wifi-mode on`), with a 10-minute inactivity auto-off timer. TX power is capped at **13 dBm** (`8.5 dBm` thermal derating at `≥ 62 °C`), with automatic cutoff at **`≥ 68 °C`** (cooldown to `≤ 60 °C`; `76 °C` emergency cutoff during active Web-OTA) and undervoltage protection below **`11.2 V`** (release at `≥ 11.8 V`).
 
 ### 3. Hardened CAN/ISO-TP Stack & Smart Power Management
@@ -124,7 +124,7 @@ Below is a technical overview of all core FaReFlash features and how they are en
 ## Supported Hardware & Vehicle Profiles
 
 ### Hardware
-* **Module:** `e-Conn Micro Fantic` (Part No. `30513` / `V1391005`), Hardware RevC (`CUM`), unknown 4-pin waterproof JST-style connector with slotted sides (`+12V`, `GND`, `CAN_H`, `CAN_L`).
+* **Module:** `e-Conn Micro Fantic` (Part No. `30513` / `V1391005`), Hardware RevC (`CUM`), 4-pin sealed **TE Connectivity (AMP) MQS-type** connector (0.63 mm Micro Quadlok contacts, coding A / black; housing likely `1-1418452-1`, unverified) (`+12V`, `GND`, `CAN_H`, `CAN_L`).
 * **Stock Firmware Requirement:** **Verified on `V1.1` only.** Modules with **`V2.03`** are untested and may be protected (needs investigation).
 
 ### Vehicle Profiles (`DID 0x0001` / `0xFD03`)
@@ -143,10 +143,6 @@ Below is a technical overview of all core FaReFlash features and how they are en
 
 ## How to Install FaReFlash on Your Module
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/460fdd49-e306-46ea-b773-d14e501a938f" width="450">
-</p>
-
 ### Important Warning: Sealed Module & One-Way Risk
 
 > [!CAUTION]
@@ -161,6 +157,13 @@ Below is a technical overview of all core FaReFlash features and how they are en
 
 The module's stock `V1.1` firmware supports physical CAN-bus UDS flashing on `0x780 -> 0x785` (500 kbit/s), which writes the FaReFlash `.bin` directly into the inactive OTA partition (`ota_0` / `ota_1`).
 
+> [!WARNING]
+> **Flash Duration (Up to ~10 Minutes) & Stable Power Supply Required:**
+> Initial flashing over the CAN bus can take **up to 10 minutes** depending on live vehicle bus load. With the ignition turned ON (headlight, dashboard, and ECUs drawing current), a motorcycle battery can easily drop below `12.0 V` during that time.
+> * **Always connect a stabilized 12 V power supply or battery charger** before starting the flash.
+> * Do **not** switch off the ignition, start the engine, or disconnect any cable while flashing is in progress.
+> * `fantic_can_flasher.py` automatically aborts before flashing if the module reports `< 12.0 V` on `0x6F0`.
+
 #### Required Hardware
 * A Linux PC with a SocketCAN USB-to-CAN adapter — tested and recommended: **DSD TECH SH-C31A USB-to-CAN Adapter** (`gs_usb` driver built into Linux, integrated switchable `120 Ω` bus termination).
 * **In-Vehicle Connection via 6-Pin Euro 5 OBD (Only Safe & Recommended Method — No Module Removal):**
@@ -168,7 +171,7 @@ The module's stock `V1.1` firmware supports physical CAN-bus UDS flashing on `0x
   * Turn **Ignition ON, Engine OFF** and **connect a 12 V battery charger** (the flasher enforces a **≥ 12.0 V** supply-voltage safety check via `0x6F0`; disconnect any BLE apps or other OBD scanners).
   * Set the **`120 Ω` termination switch on the DSD TECH SH-C31A to `OFF`** (the motorcycle wiring harness is already terminated).
 * **Why Bench Flashing Is Not Practical / Not Recommended:**
-  * The OEM module uses an **unknown 4-pin waterproof JST-style connector with slotted sides** (standard `JST 04R-JWPF-VSLE` plugs do **not** fit). Poking loose DuPont jumper wires directly into the tightly spaced pins carries a high risk of short-circuiting `+12V` to `GND` or `CAN` — **always flash cleanly in-vehicle via the 6-pin OBD diagnostic connector**.
+  * The OEM module uses a **4-pin sealed TE Connectivity (AMP) MQS-type connector** (0.63 mm Micro Quadlok contacts, cavities marked `4 3 2 1`, coding A / black). The housing is likely TE `1-1418452-1` with mating pin header likely TE `1-1418449-1` (both unverified); standard JST plugs (e.g. `JST 04R-JWPF-VSLE`) do **not** fit. Poking loose DuPont jumper wires directly into the tightly spaced pins carries a high risk of short-circuiting `+12V` to `GND` or `CAN` — **always flash cleanly in-vehicle via the 6-pin OBD diagnostic connector**.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/1e9f823f-3e8e-4eb1-bab5-6fd89ecaaa8a" alt="EURO5 to SH-C31A cable harness" width="300">
@@ -231,6 +234,10 @@ Because initial CAN-bus flashing writes to `ota_0`/`ota_1`, your original OEM `V
    * **URL:** `http://192.168.4.1` or `http://fareflash.local`
 4. **Recommended first step:** Open the **`ℹ️ Module Info`** tab and click **`💾 NVS Backup`** to download a copy of your module's serial number and calibration data.
 5. **Security & Power Tip:** Change the default Wi-Fi password in **`⚙️ Config`**, or disable the Wi-Fi SoftAP in **`⚙️ Config`** if you only use Bluetooth telemetry.
+6. **Why HTTP instead of HTTPS on the Local SoftAP?** The Web Cockpit intentionally uses plain **HTTP (`http://192.168.4.1`)** over the module's **WPA2-PSK (AES-CCMP)** SoftAP rather than self-signed HTTPS:
+   * **Transport is already encrypted:** Wireless traffic between your phone/laptop and `FaReFlash-<SERIAL>` is encrypted at the Wi-Fi link layer by WPA2-PSK, and the SoftAP is OFF by default (on-demand only).
+   * **No browser certificate warnings:** Public CAs cannot issue certificates for private IPs (`192.168.4.1`) or `.local` hostnames, so HTTPS would trigger red self-signed security warnings on every device.
+   * **ESP32-C3 Flash, RAM & CPU headroom:** Avoiding a TLS server saves ~40–65 KB of flash inside the 1 MB OTA slot, avoids ~20–24 KB heap overhead per concurrent TLS socket, and eliminates 250–500 ms software ECC handshakes on the single-core RISC-V CPU.
 
 ---
 
