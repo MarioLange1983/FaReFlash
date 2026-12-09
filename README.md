@@ -19,18 +19,22 @@ It maintains full protocol compatibility with existing BLE service `0xE550` apps
 
 ---
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/2889a4c7-240d-4ad5-9c6b-6b5420a28e54" width="450">
-  <img src="https://github.com/user-attachments/assets/141ef37c-ea3e-4d5f-a5dc-3f183fc37f55" width="450">
+  <img src="https://github.com/user-attachments/assets/9ab7ec63-e29a-462f-a331-ae7c537adc4b" width="510">
+  <img src="https://github.com/user-attachments/assets/097f2cdd-9bfd-41cd-9906-76428a7db2f4" width="510">
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/906c0d80-632f-4998-a0ac-75c39e1ab211" width="450">
-  <img src="https://github.com/user-attachments/assets/194614de-f811-41b7-bf7d-eba55bda9368" width="450">
+  <img src="https://github.com/user-attachments/assets/b66d30a1-815a-4cc8-ba1d-08c6441f5982" width="510">
+  <img src="https://github.com/user-attachments/assets/e96b1a7a-8f11-48d5-b905-94ed84d14925" width="510">
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/e413e117-32c1-4aa7-b965-77e166b8ab7d" width="450">
-  <img src="https://github.com/user-attachments/assets/e5bb1de6-05cd-4654-b886-b868ae6d2e18" width="450">
+  <img src="https://github.com/user-attachments/assets/a4123907-59f7-421a-8fb5-7e8704ab3ed0" width="510">
+  <img src="https://github.com/user-attachments/assets/272aa0ed-a717-4009-950a-9319d5489ca1" width="510">
+</p>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/826767f9-1e25-4045-9287-fee792f5f789" width="510">
 </p>
 
 ---
