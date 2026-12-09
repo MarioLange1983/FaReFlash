@@ -23,8 +23,10 @@ Safe workflow:
 """
 
 import argparse
+from datetime import datetime
 import errno
 import hashlib
+import json
 import os
 import select
 import sys
@@ -731,20 +733,396 @@ def read_module_info(flasher: CanFlasher, hb: bytes | None) -> dict:
         info["partition_id"] = raw_part[0]
         info["partition_name"] = PARTITION_NAMES.get(raw_part[0], f"Partition {raw_part[0]}")
 
-    # Switch to Extended Session for EOL backup (0xFD00) & DTC count (0x19 0x01)
+    raw_mac = flasher.read_did(0xFD06, timeout=1.0)
+    if raw_mac and len(raw_mac) >= 6:
+        info["ble_mac"] = ":".join(f"{b:02X}" for b in raw_mac[:6])
+    else:
+        info["ble_mac"] = ""
+
+    # Switch to Extended Session for EOL/Calib/NVS backup (0xFD00/0xFD02/0xFD0F) & DTC count (0x19 0x01)
     try:
         flasher.execute_uds(bytes([0x10, 0x03]), timeout=1.0)
     except Exception:
         pass
 
     raw_eol = flasher.read_did(0xFD00, timeout=2.0)
+    raw_cal = flasher.read_did(0xFD02, timeout=2.0)
+
+    # Fallback: if stock OEM requires Level 2 security or Programming Session (0x02) for 0xFD00/0xFD02 read
+    if not raw_eol or not raw_cal:
+        for sess in (0x03, 0x02):
+            if raw_eol and raw_cal:
+                break
+            try:
+                flasher.unlock_security(0x69, POLY_LEVEL2, session=sess)
+                if not raw_eol:
+                    raw_eol = flasher.read_did(0xFD00, timeout=2.0)
+                if not raw_cal:
+                    raw_cal = flasher.read_did(0xFD02, timeout=2.0)
+            except Exception:
+                pass
+        try:
+            flasher.execute_uds(bytes([0x10, 0x03]), timeout=1.0)
+        except Exception:
+            pass
+
     if raw_eol and len(raw_eol) >= 159:
         info["eol"] = raw_eol[:159]
         if not info["serial"]:
             info["serial"] = parse_ascii_field(info["eol"][14:34], 20)[:6]
 
+    info["calibs"] = raw_cal[:80] if (raw_cal and len(raw_cal) >= 80) else None
+
+    # Full 380-byte FANV NVS backup blob (FaReFlash DID 0xFD0F; gracefully None on stock OEM V1.1)
+    raw_blob = flasher.read_did(0xFD0F, timeout=3.0) if info["fareflash_id"] else None
+    info["nvs_blob"] = raw_blob[:380] if (raw_blob and len(raw_blob) >= 380) else None
+
     info["dtc_count"] = flasher.read_dtc_count()
     return info
+
+
+NVS_EOL_SIZE = 159
+NVS_CALIBS_SIZE = 80
+NVS_DTC_SIZE = 36
+NVS_BACKUP_BLOB_SIZE = 380
+
+
+def calc_crc16_xmodem(data: bytes) -> int:
+    crc = 0x0000
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return crc
+
+
+def verify_mpca_block(block: bytes | None, expected_len: int) -> bool:
+    if not block or len(block) != expected_len or block[:4] != b"MPCA":
+        return False
+    calc = calc_crc16_xmodem(block[:-2])
+    stored = block[-2] | (block[-1] << 8)  # Little-Endian CRC-16 in MPCA blocks
+    return calc == stored
+
+
+def verify_fanv_blob(blob: bytes | None) -> tuple[bool, str]:
+    if not blob or len(blob) != NVS_BACKUP_BLOB_SIZE:
+        return False, f"invalid length ({len(blob) if blob else 0} != {NVS_BACKUP_BLOB_SIZE})"
+    if blob[:4] != b"FANV" or blob[4] != 0x01:
+        return False, "invalid FANV header/version"
+    calc = calc_crc16_xmodem(blob[:-2])
+    stored = (blob[-2] << 8) | blob[-1]  # Big-Endian outer CRC-16
+    if calc != stored:
+        return False, f"outer CRC-16 mismatch (calc=0x{calc:04X}, stored=0x{stored:04X})"
+    eol = blob[6 : 6 + NVS_EOL_SIZE]
+    cal = blob[6 + NVS_EOL_SIZE : 6 + NVS_EOL_SIZE + NVS_CALIBS_SIZE]
+    dtc = blob[6 + NVS_EOL_SIZE + NVS_CALIBS_SIZE : 6 + NVS_EOL_SIZE + NVS_CALIBS_SIZE + NVS_DTC_SIZE]
+    if not verify_mpca_block(eol, NVS_EOL_SIZE):
+        return False, "inner EOL (0xFD00) MPCA/CRC-16 invalid"
+    if not verify_mpca_block(cal, NVS_CALIBS_SIZE):
+        return False, "inner Calibrations (0xFD02) MPCA/CRC-16 invalid"
+    if not verify_mpca_block(dtc, NVS_DTC_SIZE):
+        return False, "inner DTC MPCA/CRC-16 invalid"
+    return True, "OK"
+
+
+def synthesize_fanv_blob(eol: bytes, calibs: bytes) -> bytes:
+    """Build a valid 380-byte FANV v1 NVS backup blob from OEM 0xFD00 + 0xFD02 blocks."""
+    dtc = bytearray(NVS_DTC_SIZE)
+    dtc[0:4] = b"MPCA"
+    slots = (
+        b"\xE1\xFE\xE3",
+        b"\xE4\xFE\xED",
+        b"\xE5\xFE\xEC",
+        b"\xE2\xFE\xE3",
+        b"\xE3\xFE\xE3",
+        b"\xE6\xFE\xF3",
+    )
+    for i, code in enumerate(slots):
+        off = 4 + i * 5
+        dtc[off : off + 3] = code
+    dtc_crc = calc_crc16_xmodem(bytes(dtc[:-2]))
+    dtc[-2] = dtc_crc & 0xFF
+    dtc[-1] = (dtc_crc >> 8) & 0xFF
+
+    buf = bytearray(NVS_BACKUP_BLOB_SIZE)
+    pos = 0
+    buf[pos : pos + 4] = b"FANV"
+    pos += 4
+    buf[pos] = 0x01
+    pos += 1
+    buf[pos] = 0x00  # wifi_en = 0 (default OFF)
+    pos += 1
+    buf[pos : pos + NVS_EOL_SIZE] = eol
+    pos += NVS_EOL_SIZE
+    buf[pos : pos + NVS_CALIBS_SIZE] = calibs
+    pos += NVS_CALIBS_SIZE
+    buf[pos : pos + NVS_DTC_SIZE] = dtc
+    pos += NVS_DTC_SIZE
+    pos += 33 + 64  # empty custom Wi-Fi SSID / password
+    outer_crc = calc_crc16_xmodem(bytes(buf[:pos]))
+    buf[pos] = (outer_crc >> 8) & 0xFF
+    buf[pos + 1] = outer_crc & 0xFF
+    return bytes(buf)
+
+
+def save_nvs_backup(mod_info: dict, interface: str, out_path: str) -> str:
+    """Save Gateway NVS (0xFD00 EOL, 0xFD02 Calibrations, and 0xFD0F FANV blob) to .json or .bin."""
+    eol: bytes | None = mod_info.get("eol")
+    calibs: bytes | None = mod_info.get("calibs")
+    blob: bytes | None = mod_info.get("nvs_blob")
+
+    if not eol and not blob:
+        raise RuntimeError("No NVS data readable from Gateway (0xFD00 and 0xFD0F both unavailable).")
+
+    blob_source = "did_0xFD0F"
+    if not blob and eol and calibs and verify_mpca_block(eol, NVS_EOL_SIZE) and verify_mpca_block(calibs, NVS_CALIBS_SIZE):
+        blob = synthesize_fanv_blob(eol, calibs)
+        blob_source = "synthesized_from_0xFD00_0xFD02"
+
+    safe_ser = "".join(ch for ch in (mod_info.get("serial") or "") if ch.isalnum()) or "unknown"
+    ts_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+    default_backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
+    target = (
+        os.path.join(default_backup_dir, f"fantic_nvs_{safe_ser}_{ts_tag}.json")
+        if out_path == "AUTO"
+        else out_path
+    )
+
+    # Safety guard: never overwrite an existing ESP32-C3 firmware image (.bin starting with 0xE9)
+    if os.path.isfile(target) and target.lower().endswith(".bin"):
+        with open(target, "rb") as chk:
+            hdr = chk.read(4)
+            chk.seek(0, os.SEEK_END)
+            fsize = chk.tell()
+        if fsize > 4096 and hdr[:1] == b"\xE9":
+            raise RuntimeError(
+                f"Refusing to overwrite ESP32 firmware image '{target}'! "
+                "Specify an explicit backup filename, e.g. --backup-nvs fantic_nvs.json <FIRMWARE.bin>."
+            )
+
+    parent = os.path.dirname(os.path.abspath(target))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    if target.lower().endswith(".bin"):
+        if not blob:
+            raise RuntimeError("Cannot write 380-byte FANV .bin backup: both 0xFD00 and 0xFD02 are required.")
+        ok_b, msg_b = verify_fanv_blob(blob)
+        if not ok_b:
+            raise RuntimeError(f"Generated/read FANV NVS blob failed integrity check: {msg_b}")
+        with open(target, "wb") as fh:
+            fh.write(blob)
+        print(
+            f"\n {C.ok('[OK] NVS Binary Backup saved:')} {C.BOLD}{target}{C.RESET} "
+            f"(380 bytes FANV v1, source={blob_source}, CRC-16 OK, Web-Cockpit compatible)"
+        )
+        return target
+
+    fw_str = mod_info.get("fareflash_id") or mod_info.get("sw_num") or mod_info.get("sw_ver") or ""
+    doc: dict = {
+        "format": "fantic_nvs_backup_v1",
+        "timestamp": datetime.now().isoformat(),
+        "interface": interface,
+        "module": {
+            "serial": mod_info.get("serial", ""),
+            "hw_rev": mod_info.get("hw_rev", ""),
+            "firmware_version": fw_str,
+            "build_date": mod_info.get("prog_date", ""),
+            "ble_mac": mod_info.get("ble_mac", ""),
+            "profile_id": mod_info.get("profile_id"),
+            "profile_name": mod_info.get("profile_name", ""),
+            "active_partition": mod_info.get("partition_name", ""),
+        },
+        "eol_0xFD00": None,
+        "calibs_0xFD02": None,
+        "full_blob_0xFD0F": None,
+    }
+    if eol:
+        doc["eol_0xFD00"] = {
+            "length": len(eol),
+            "crc16_ok": verify_mpca_block(eol, NVS_EOL_SIZE),
+            "sha256": hashlib.sha256(eol).hexdigest(),
+            "hex": eol.hex().upper(),
+        }
+    if calibs:
+        doc["calibs_0xFD02"] = {
+            "length": len(calibs),
+            "crc16_ok": verify_mpca_block(calibs, NVS_CALIBS_SIZE),
+            "sha256": hashlib.sha256(calibs).hexdigest(),
+            "hex": calibs.hex().upper(),
+        }
+    if blob:
+        ok_b, _ = verify_fanv_blob(blob)
+        doc["full_blob_0xFD0F"] = {
+            "length": len(blob),
+            "source": blob_source,
+            "crc16_ok": ok_b,
+            "sha256": hashlib.sha256(blob).hexdigest(),
+            "hex": blob.hex().upper(),
+        }
+
+    with open(target, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=2)
+
+    parts_saved = []
+    if doc["eol_0xFD00"]:
+        parts_saved.append(f"0xFD00 EOL 159B (CRC {'OK' if doc['eol_0xFD00']['crc16_ok'] else 'WARN'})")
+    if doc["calibs_0xFD02"]:
+        parts_saved.append(f"0xFD02 Calibs 80B (CRC {'OK' if doc['calibs_0xFD02']['crc16_ok'] else 'WARN'})")
+    if doc["full_blob_0xFD0F"]:
+        parts_saved.append(f"0xFD0F FANV 380B ({blob_source})")
+
+    print(f"\n {C.ok('[OK] NVS Backup saved:')} {C.BOLD}{target}{C.RESET}")
+    print(f"      Contents: {', '.join(parts_saved)}")
+    return target
+
+
+def load_nvs_backup(in_path: str) -> dict:
+    """Load and validate an NVS backup from a .json or 380-byte FANV .bin file."""
+    with open(in_path, "rb") as fh:
+        raw = fh.read()
+
+    out: dict = {"eol": None, "calibs": None, "blob": None, "serial": "", "source_type": ""}
+    if len(raw) == NVS_BACKUP_BLOB_SIZE and raw[:4] == b"FANV":
+        ok, msg = verify_fanv_blob(raw)
+        if not ok:
+            raise ValueError(f"Invalid FANV .bin backup: {msg}")
+        out["blob"] = raw
+        out["eol"] = raw[6 : 6 + NVS_EOL_SIZE]
+        out["calibs"] = raw[6 + NVS_EOL_SIZE : 6 + NVS_EOL_SIZE + NVS_CALIBS_SIZE]
+        out["serial"] = parse_ascii_field(out["eol"][14:34], 20)[:6]
+        out["source_type"] = "FANV binary (380B)"
+        return out
+
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except Exception as e:
+        raise ValueError(f"Unsupported NVS backup file (neither 380B FANV .bin nor valid JSON): {e}") from e
+
+    if not isinstance(doc, dict) or doc.get("format") != "fantic_nvs_backup_v1":
+        raise ValueError("JSON file is not a valid 'fantic_nvs_backup_v1' backup.")
+
+    if isinstance(doc.get("eol_0xFD00"), dict) and doc["eol_0xFD00"].get("hex"):
+        eol = bytes.fromhex(doc["eol_0xFD00"]["hex"])
+        if not verify_mpca_block(eol, NVS_EOL_SIZE):
+            raise ValueError("JSON backup EOL (0xFD00) MPCA header or CRC-16 invalid.")
+        out["eol"] = eol
+        out["serial"] = parse_ascii_field(eol[14:34], 20)[:6]
+
+    if isinstance(doc.get("calibs_0xFD02"), dict) and doc["calibs_0xFD02"].get("hex"):
+        cal = bytes.fromhex(doc["calibs_0xFD02"]["hex"])
+        if not verify_mpca_block(cal, NVS_CALIBS_SIZE):
+            raise ValueError("JSON backup Calibrations (0xFD02) MPCA header or CRC-16 invalid.")
+        out["calibs"] = cal
+
+    if isinstance(doc.get("full_blob_0xFD0F"), dict) and doc["full_blob_0xFD0F"].get("hex"):
+        blob = bytes.fromhex(doc["full_blob_0xFD0F"]["hex"])
+        ok, msg = verify_fanv_blob(blob)
+        if not ok:
+            raise ValueError(f"JSON backup full_blob_0xFD0F invalid: {msg}")
+        out["blob"] = blob
+
+    if not out["eol"] and not out["blob"]:
+        raise ValueError("JSON backup contains neither EOL (0xFD00) nor FANV blob (0xFD0F).")
+
+    out["source_type"] = "JSON backup"
+    return out
+
+
+def restore_nvs_backup(
+    backup_path: str,
+    interface: str = CAN_INTERFACE,
+    assume_yes: bool = False,
+    forced_wake_id: int | None = None,
+):
+    print(C.hdr("=== Fantic e-Shock CAN UDS NVS Restore ==="))
+    print(f"Interface:        {C.CYAN}{interface}{C.RESET}")
+    print(f"Backup File:      {C.BOLD}{backup_path}{C.RESET}")
+
+    bdata = load_nvs_backup(backup_path)
+    print(
+        f" {C.ok('[OK] Backup validated:')} {bdata['source_type']} | "
+        f"Serial='{bdata['serial']}' | EOL={'OK' if bdata['eol'] else 'no'} | "
+        f"Calibs={'OK' if bdata['calibs'] else 'no'} | FANV={'OK' if bdata['blob'] else 'no'}"
+    )
+
+    flasher = CanFlasher(interface)
+    keeper: WakeupKeeper | None = None
+    try:
+        bus_info = flasher.sniff_bus(duration=1.5)
+        hb = bus_info["heartbeat"]
+        if not (bus_info["in_vehicle"] and bus_info["wakeup_found"]):
+            wids = [forced_wake_id] if forced_wake_id is not None else [0x260, 0x310, 0x2F2]
+            if not hb:
+                for wid in wids:
+                    for _ in range(3):
+                        try:
+                            flasher.send_frame(wid, bytes(8))
+                        except OSError:
+                            pass
+                        time.sleep(0.08)
+                    hb = flasher.read_heartbeat(timeout=4.0)
+                    if hb:
+                        wids = [wid]
+                        time.sleep(0.4)
+                        break
+            keeper = WakeupKeeper(interface, wids, interval=0.5)
+            keeper.start()
+
+        mod_info = read_module_info(flasher, hb)
+        if not mod_info["uds_ok"]:
+            raise RuntimeError("Gateway not reachable on UDS 0x780 -> 0x785.")
+
+        print(
+            f"\n Connected Gateway: {C.BOLD}{mod_info['fareflash_id'] or mod_info['sw_ver']}{C.RESET} | "
+            f"Current Serial='{mod_info['serial']}' | Model={mod_info['profile_id']}"
+        )
+
+        if not assume_yes:
+            ans = input(
+                f"\n{C.warn('Overwrite Gateway NVS with backup')} (Serial '{bdata['serial']}')? [y/N]: "
+            ).strip().lower()
+            if ans not in ("y", "yes"):
+                print(C.warn("Aborted by user. Gateway NVS was NOT modified."))
+                sys.exit(0)
+
+        restored_via = []
+        if bdata["blob"] and mod_info["fareflash_id"]:
+            print(f"\n{C.hdr('[Restore]')} Unlocking Level 2 & writing full 380B NVS blob (0xFD0F)...")
+            flasher.unlock_security(0x69, POLY_LEVEL2, session=0x03)
+            if flasher.write_did(0xFD0F, bdata["blob"], timeout=4.0):
+                restored_via.append("0xFD0F (380B FANV)")
+            else:
+                raise RuntimeError("Write 0xFD0F rejected by Gateway.")
+        else:
+            if bdata["eol"]:
+                print(f"\n{C.hdr('[Restore]')} Unlocking Programming Session + Level 2 & writing EOL (0xFD00)...")
+                flasher.unlock_security(0x69, POLY_LEVEL2, session=0x02)
+                if flasher.write_did(0xFD00, bdata["eol"], timeout=4.0):
+                    restored_via.append("0xFD00 (159B EOL)")
+                else:
+                    raise RuntimeError("Write 0xFD00 rejected by Gateway.")
+            if bdata["calibs"]:
+                print(f"{C.hdr('[Restore]')} Writing Calibrations (0xFD02)...")
+                flasher.unlock_security(0x69, POLY_LEVEL2, session=0x02)
+                if flasher.write_did(0xFD02, bdata["calibs"], timeout=4.0):
+                    restored_via.append("0xFD02 (80B Calibs)")
+                else:
+                    raise RuntimeError("Write 0xFD02 rejected by Gateway.")
+
+        print(f" {C.ok('[OK] Written:')} {', '.join(restored_via)}. Rebooting Gateway (0x11 0x01)...")
+        flasher.hard_reset()
+        time.sleep(2.2)
+        post_ser = flasher.read_did(0xF18C, timeout=1.5)
+        post_ser_str = parse_ascii_field(post_ser, 20)[:6] if post_ser else "<n/a>"
+        print(f" {C.ok('[OK] Post-restore Serial (0xF18C):')} {C.BOLD}{post_ser_str}{C.RESET}")
+    finally:
+        if keeper:
+            keeper.stop()
+        flasher.close()
 
 
 def print_preflight_summary(
@@ -753,7 +1131,9 @@ def print_preflight_summary(
     mod_info: dict,
     keeper_active: bool,
     wake_ids: list[int],
-) -> tuple[bool, list[str], bool]:
+    force_override: bool = False,
+    read_only_mode: bool = False,
+) -> tuple[bool, list[str], bool, bool, float | None]:
     """Print complete module & bus overview and evaluate whether flashing is safe to start."""
     sep_eq = C.hdr("=" * 68)
     sep_dash = C.dim("-" * 68)
@@ -834,7 +1214,17 @@ def print_preflight_summary(
         if ubatt_v is not None:
             if ubatt_v < MIN_FLASH_VOLTAGE_V:
                 low_voltage = True
-                if ubatt_v < 5.0:
+                if read_only_mode:
+                    print(
+                        f"   {C.warn('[WARN]')} Gateway supply voltage low ({ubatt_v:.2f} V < {MIN_FLASH_VOLTAGE_V:.1f} V — "
+                        "OK for read-only/backup, charge >= 12.0 V before flashing!)"
+                    )
+                elif force_override:
+                    print(
+                        f"   {C.warn('[WARN]')} Gateway supply voltage low ({ubatt_v:.2f} V < {MIN_FLASH_VOLTAGE_V:.1f} V — "
+                        "overridden via --force!)"
+                    )
+                elif ubatt_v < 5.0:
                     print(
                         f"   {C.err('[FAIL]')} Gateway supply voltage too low ({ubatt_v:.2f} V < {MIN_FLASH_VOLTAGE_V:.1f} V — "
                         "bare dev-board without GPIO0 divider? Use --force)"
@@ -897,10 +1287,19 @@ def print_preflight_summary(
         print(f"\n  {C.err('STATUS: NOT SAFE TO FLASH!')}")
         for b in blockers:
             print(f"   {C.err('-> BLOCKER:')} {b}")
-    elif low_voltage:
+    elif read_only_mode:
+        if warnings:
+            print(f"\n  {C.ok('STATUS: READ-ONLY / NVS BACKUP READY')} {C.warn('(warnings above apply to flashing only)')}")
+        else:
+            print(f"\n  {C.ok('STATUS: ALL CHECKS PASSED — READ-ONLY / NVS BACKUP READY!')}")
+    elif low_voltage and not force_override:
         print(f"\n  {C.err(f'STATUS: LOW SUPPLY VOLTAGE ({ubatt_v:.2f} V < {MIN_FLASH_VOLTAGE_V:.1f} V) — BLOCKED UNLESS --force IS SET!')}")
-    elif is_v203:
+    elif low_voltage and force_override:
+        print(f"\n  {C.warn(f'STATUS: LOW SUPPLY VOLTAGE ({ubatt_v:.2f} V) OVERRIDDEN VIA --force (PROCEED AT YOUR OWN RISK)')}")
+    elif is_v203 and not force_override:
         print(f"\n  {C.err('STATUS: UNTESTED V2.03 MODULE — BLOCKED UNLESS --force IS SET!')}")
+    elif is_v203 and force_override:
+        print(f"\n  {C.warn('STATUS: UNTESTED V2.03 MODULE OVERRIDDEN VIA --force (PROCEED AT YOUR OWN RISK)')}")
     elif warnings:
         print(f"\n  {C.warn('STATUS: READY WITH WARNINGS (review warnings above before continuing)')}")
     else:
@@ -918,12 +1317,15 @@ def flash_firmware(
     assume_yes: bool = False,
     forced_wake_id: int | None = None,
     force_unsupported: bool = False,
+    backup_nvs_path: str | None = None,
 ):
     print(C.hdr("=== Fantic e-Shock CAN UDS Firmware Flasher ==="))
     print(f"Interface:        {C.CYAN}{interface}{C.RESET}")
     if image_path:
         print(f"Target Binary:    {C.BOLD}{os.path.basename(image_path)}{C.RESET}")
-    if check_only:
+    if backup_nvs_path and check_only:
+        print(f"Mode:             {C.ok('NVS BACKUP')} {C.dim('(read module info & save NVS backup to disk, no flashing)')}")
+    elif check_only:
         print(f"Mode:             {C.warn('CHECK-ONLY')} {C.dim('(read module info & verify bus, no flashing)')}")
 
     firmware_data: bytes | None = None
@@ -1032,10 +1434,20 @@ def flash_firmware(
             mod_info=mod_info,
             keeper_active=(keeper is not None),
             wake_ids=active_wake_ids,
+            force_override=force_unsupported,
+            read_only_mode=check_only,
         )
 
+        if backup_nvs_path:
+            if not mod_info["uds_ok"]:
+                print(f"\n{C.err('Aborting NVS backup:')} Gateway not reachable on UDS 0x780 -> 0x785.")
+                sys.exit(1)
+            save_nvs_backup(mod_info, interface, backup_nvs_path)
+
         if check_only:
-            sys.exit(0 if (safe_to_flash and not low_voltage) else 1)
+            if backup_nvs_path:
+                sys.exit(0)
+            sys.exit(0 if (safe_to_flash and (not low_voltage or force_unsupported)) else 1)
 
         if not safe_to_flash:
             print(f"\n{C.err('Aborting:')} Pre-flight check failed. Module flash was NOT modified.")
@@ -1319,20 +1731,194 @@ def flash_firmware(
         flasher.close()
 
 
+DUMP_PARTITIONS = {
+    "factory": (0x00010000, 0x00100000, 0xFD08),  # 1 MB Werksspeicher
+    "ota_0":   (0x00110000, 0x00100000, 0xFD09),  # 1 MB OTA 0
+    "ota_1":   (0x00210000, 0x00100000, 0xFD0A),  # 1 MB OTA 1
+    "nvs_es":  (0x00310000, 0x00004000, None),    # 16 KB EOL/Calib/DTC NVS
+    "otadata": (0x0000D000, 0x00002000, None),    # 8 KB Boot-Slot Metadata
+}
+
+
+def dump_partition_via_can(
+    part_name: str,
+    out_path: str | None,
+    interface: str = CAN_INTERFACE,
+    forced_wake_id: int | None = None,
+    force_override: bool = False,
+) -> None:
+    if part_name not in DUMP_PARTITIONS:
+        print(f"{C.err('[-] ERROR:')} Unknown partition '{part_name}'. Allowed: {', '.join(DUMP_PARTITIONS.keys())}")
+        sys.exit(1)
+
+    mem_addr, mem_size, sha_did = DUMP_PARTITIONS[part_name]
+    print(f"\n{C.hdr('=' * 76)}")
+    print(f" {C.BOLD}FaReFlash CAN Partition Dumper (UDS 0x35 RequestUpload){C.RESET}")
+    print(f" Target Partition : {C.CYAN}{part_name}{C.RESET} (0x{mem_addr:06X}, {mem_size:,} bytes)")
+    print(f"{C.hdr('=' * 76)}\n")
+
+    flasher = CanFlasher(interface)
+    keeper = None
+    try:
+        hb = flasher.read_heartbeat(timeout=1.5)
+        if hb is None:
+            wake_ids = [forced_wake_id] if forced_wake_id else [0x260, 0x310, 0x2F2, 0x100]
+            keeper = WakeupKeeper(interface, wake_ids, interval=0.5)
+            keeper.start()
+            time.sleep(0.8)
+            hb = flasher.read_heartbeat(timeout=2.0)
+
+        ubatt_v = extract_heartbeat_ubatt_v(hb)
+        if ubatt_v is not None and ubatt_v < 12.0:
+            if not force_override:
+                print(
+                    f"{C.err('[BLOCK]')} Gateway supply voltage is {ubatt_v:.2f} V (< 12.0 V). "
+                    "Connect a charger or pass --force to override."
+                )
+                sys.exit(1)
+            print(f"{C.warn('[WARN]')} Low supply voltage ({ubatt_v:.2f} V) overridden via --force.")
+
+        mod_info = read_module_info(flasher, hb)
+        if not mod_info["uds_ok"]:
+            print(f"{C.err('[-] ERROR:')} Gateway not reachable on UDS 0x780 -> 0x785.")
+            sys.exit(1)
+
+        ff_id = mod_info.get("fareflash_id") or ""
+        if not ff_id.startswith("FaReFlash"):
+            print(
+                f"{C.err('[-] ERROR:')} Partition dump (UDS 0x35) requires FaReFlash firmware (DID 0xEE01).\n"
+                f"          Detected firmware: {mod_info.get('sw_ver') or 'OEM / Unknown'}"
+            )
+            sys.exit(1)
+
+        print(f" {C.ok('[OK]')} Detected {C.CYAN}{ff_id}{C.RESET} | Serial: {mod_info.get('serial') or '--'} | Active Slot: {mod_info.get('partition_name') or '--'}")
+
+        if not out_path or out_path == "AUTO":
+            safe_ser = "".join(c for c in (mod_info.get("serial") or "000000") if c.isalnum() or c in "-_") or "000000"
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
+            os.makedirs(out_dir, exist_ok=True)
+            out_path = os.path.join(out_dir, f"FaReFlash_{safe_ser}_{part_name}_{ts}.bin")
+        else:
+            parent = os.path.dirname(os.path.abspath(out_path))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+
+        # Enter Extended Session (0x10 0x03) + SecurityAccess Level 1 (0x27 0x35/0x36)
+        flasher.unlock_security(0x35, POLY_LEVEL1, session=0x03)
+
+        # UDS 0x35 RequestUpload
+        req_35 = bytes([0x35, 0x00, 0x44]) + struct.pack(">II", mem_addr, mem_size)
+        resp_35 = flasher.execute_uds(req_35, timeout=3.0)
+        if not resp_35 or len(resp_35) < 4 or resp_35[0] != 0x75:
+            nrc = resp_35[2] if (resp_35 and len(resp_35) >= 3 and resp_35[0] == 0x7F) else 0
+            raise RuntimeError(f"RequestUpload (0x35) rejected (resp={resp_35.hex() if resp_35 else 'None'}, NRC=0x{nrc:02X})")
+
+        max_blk = struct.unpack(">H", resp_35[2:4])[0]
+        print(f" {C.ok('[OK]')} RequestUpload accepted (maxBlockLength={max_blk} B). Reading {mem_size:,} bytes...")
+
+        data = bytearray()
+        bsc = 1
+        t0 = time.time()
+        last_print = 0.0
+
+        while len(data) < mem_size:
+            blk_resp = None
+            last_err = None
+            for attempt in range(4):
+                try:
+                    r = flasher.execute_uds(bytes([0x36, bsc]), timeout=1.2)
+                    if r and len(r) > 2 and r[0] == 0x76 and r[1] == bsc:
+                        blk_resp = r
+                        break
+                    last_err = f"unexpected resp {r.hex() if r else 'None'}"
+                except Exception as exc:
+                    last_err = str(exc)
+                # Let any remaining CFs from an interrupted multi-frame drain before retrying
+                time.sleep(0.15)
+                flasher.drain()
+            if blk_resp is None:
+                raise RuntimeError(f"TransferData (0x36) failed at offset 0x{len(data):X} (BSC={bsc}): {last_err}")
+
+            chunk = blk_resp[2:]
+            rem = mem_size - len(data)
+            data.extend(chunk[:rem])
+            bsc = (bsc + 1) & 0xFF
+
+            now = time.time()
+            if (now - last_print) >= 0.25 or len(data) >= mem_size:
+                pct = (len(data) * 100.0) / mem_size
+                dt = max(now - t0, 0.001)
+                kbps = (len(data) / 1024.0) / dt
+                eta = (mem_size - len(data)) / max(len(data) / dt, 1.0)
+                bar_n = int(pct / 4.0)
+                bar = "#" * bar_n + "-" * (25 - bar_n)
+                print(
+                    f"\r   [{bar}] {pct:5.1f}%  {len(data)//1024:4d}/{mem_size//1024} KB  {kbps:5.1f} KB/s  ETA {eta:4.1f}s ",
+                    end="",
+                    flush=True,
+                )
+                last_print = now
+        print()
+
+        # UDS 0x37 RequestTransferExit & return to Default Session
+        resp_37 = flasher.execute_uds(bytes([0x37]), timeout=2.0)
+        if not resp_37 or resp_37[0] != 0x77:
+            print(f" {C.warn('[WARN]')} Unexpected 0x37 response: {resp_37.hex() if resp_37 else 'None'}")
+        try:
+            flasher.execute_uds(bytes([0x10, 0x01]), timeout=1.0)
+        except Exception:
+            pass
+
+        with open(out_path, "wb") as fh:
+            fh.write(data)
+
+        sha256_hex = hashlib.sha256(data).hexdigest()
+        dt_total = time.time() - t0
+        print(f"\n {C.ok('[OK]')} Saved {len(data):,} bytes to: {C.CYAN}{out_path}{C.RESET} ({dt_total:.1f} s)")
+        print(f"      Dump SHA-256 : {sha256_hex}")
+
+        if sha_did is not None:
+            if len(data) >= 0x100 and data[0] == 0xE9 and data[0x20:0x24] == b"\x32\x54\xcd\xab":
+                ver_s = parse_ascii_field(bytes(data[0x30:0x50]), 32)
+                proj_s = parse_ascii_field(bytes(data[0x50:0x70]), 32)
+                time_s = parse_ascii_field(bytes(data[0x70:0x80]), 16)
+                date_s = parse_ascii_field(bytes(data[0x80:0x90]), 16)
+                print(
+                    f"      Image Header : {C.ok('VALID ESP32-C3 App')} — "
+                    f"{proj_s} {ver_s} ({date_s} {time_s})"
+                )
+            else:
+                print(f"      Image Header : {C.dim('Not an ESP32-C3 app image (or empty/test pattern)')}")
+    finally:
+        if keeper:
+            keeper.stop()
+        flasher.close()
+
+
 def main():
     examples = """Examples:
   1. Safe Pre-Flight Check (read module info, Ubatt, Serial & EOL without flashing):
        python3 fantic_can_flasher.py --info
 
-  2. Flash FaReFlash firmware over CAN (interactive confirmation, >= 12.0V required):
-       python3 fantic_can_flasher.py FaReFlash_v.0.0.54-alpha.bin
+  2. Save / Restore Gateway NVS Backup (works on BOTH OEM V1.1 and FaReFlash):
+       python3 fantic_can_flasher.py --backup-nvs                    # Auto-named .json backup
+       python3 fantic_can_flasher.py --backup-nvs nvs_bike.bin       # 380B FANV binary (Web-Cockpit compatible)
+       python3 fantic_can_flasher.py --restore-nvs nvs_bike.json     # Restore NVS from .json or .bin
 
-  3. Control FaReFlash Wi-Fi SoftAP via CAN (without smartphone):
+  3. Dump Flash Partition over CAN (FaReFlash only, UDS 0x35 RequestUpload):
+       python3 fantic_can_flasher.py --dump-factory factory_oem.bin  # Dump 1 MB factory partition
+       python3 fantic_can_flasher.py --dump-partition nvs_es out.bin # Dump factory|ota_0|ota_1|nvs_es|otadata
+
+  4. Flash FaReFlash firmware over CAN (interactive confirmation, >= 12.0V required):
+       python3 fantic_can_flasher.py --backup-nvs nvs_bike.json FaReFlash_v.0.0.62-alpha.bin
+
+  5. Control FaReFlash Wi-Fi SoftAP via CAN (without smartphone):
        python3 fantic_can_flasher.py --wifi-mode on        # On-Demand (10-min auto-off)
        python3 fantic_can_flasher.py --wifi-mode off       # Turn SoftAP off
        python3 fantic_can_flasher.py --wifi-mode persist   # Keep ON across reboots (bench)
 
-  4. Bench / Advanced options:
+  6. Bench / Advanced options:
        python3 fantic_can_flasher.py --iface can0 --wake-id 0x260 FaReFlash.bin
        python3 fantic_can_flasher.py --force FaReFlash.bin # Override <12V (USB dev-board) or V2.03
 """
@@ -1356,10 +1942,39 @@ def main():
         help="Read module info, 0x6F0 Ubatt, partition & EOL backup without flashing",
     )
     grp_act.add_argument(
+        "--backup-nvs",
+        nargs="?",
+        const="AUTO",
+        default=None,
+        metavar="FILE",
+        help="Save Gateway NVS backup (0xFD00 EOL, 0xFD02 Calibs, 0xFD0F FANV) to .json (default) or .bin",
+    )
+    grp_act.add_argument(
+        "--restore-nvs",
+        default=None,
+        metavar="FILE",
+        help="Restore Gateway NVS from a saved .json or 380B FANV .bin backup file",
+    )
+    grp_act.add_argument(
         "--wifi-mode",
         choices=("off", "on", "persist"),
         default=None,
         help="Control FaReFlash Wi-Fi SoftAP via CAN 0xFD0E (off, on=10m on-demand, persist)",
+    )
+    grp_act.add_argument(
+        "--dump-factory",
+        nargs="?",
+        const="AUTO",
+        default=None,
+        metavar="FILE",
+        help="Dump 1 MB 'factory' partition over CAN via UDS 0x35 (FaReFlash only)",
+    )
+    grp_act.add_argument(
+        "--dump-partition",
+        nargs="+",
+        default=None,
+        metavar=("PART", "FILE"),
+        help="Dump flash partition over CAN via UDS 0x35 (factory|ota_0|ota_1|nvs_es|otadata [OUT.bin], FaReFlash only)",
     )
 
     grp_can = parser.add_argument_group("CAN Bus & Wakeup")
@@ -1413,18 +2028,54 @@ def main():
         finally:
             flasher.close()
 
+    if args.dump_factory is not None:
+        dump_partition_via_can(
+            "factory",
+            args.dump_factory,
+            interface=args.iface,
+            forced_wake_id=args.wake_id,
+            force_override=args.force,
+        )
+        sys.exit(0)
+
+    if args.dump_partition is not None:
+        if len(args.dump_partition) > 2:
+            parser.error("--dump-partition expects PART [OUT.bin]")
+        part_arg = args.dump_partition[0]
+        out_arg = args.dump_partition[1] if len(args.dump_partition) == 2 else "AUTO"
+        dump_partition_via_can(
+            part_arg,
+            out_arg,
+            interface=args.iface,
+            forced_wake_id=args.wake_id,
+            force_override=args.force,
+        )
+        sys.exit(0)
+
+    if args.restore_nvs is not None:
+        restore_nvs_backup(
+            args.restore_nvs,
+            interface=args.iface,
+            assume_yes=args.yes,
+            forced_wake_id=args.wake_id,
+        )
+        sys.exit(0)
+
     img = args.file_opt or args.image
-    if not args.check_only and not img:
-        parser.error("Please provide a firmware .bin file, or use --info / --wifi-mode.")
+    # If --backup-nvs is used standalone without a firmware image, run in safe check-only + backup mode
+    effective_check_only = args.check_only or (args.backup_nvs is not None and not img)
+    if not effective_check_only and not img:
+        parser.error("Please provide a firmware .bin file, or use --info / --backup-nvs / --restore-nvs / --wifi-mode.")
 
     flash_firmware(
         img,
         interface=args.iface,
         skip_nvs_restore=args.skip_nvs_restore,
-        check_only=args.check_only,
+        check_only=effective_check_only,
         assume_yes=args.yes,
         forced_wake_id=args.wake_id,
         force_unsupported=args.force,
+        backup_nvs_path=args.backup_nvs,
     )
 
 
