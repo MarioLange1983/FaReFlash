@@ -51,6 +51,7 @@ It maintains full protocol compatibility with existing BLE service `0xE550` apps
   - [Updating an Existing FaReFlash Installation (Web-OTA)](#updating-an-existing-fareflash-installation-web-ota)
   - [Returning to Stock Firmware](#returning-to-stock-firmware)
 - [First Boot & Web Cockpit](#first-boot--web-cockpit)
+- [Latest Test Results](#latest-test-results)
 - [Risks, Limitations & Safety Warnings](#risks-limitations--safety-warnings)
 - [FaReFlash Custom BLE DIDs (`0xEE00` Namespace)](#fareflash-custom-ble-dids-0xee00-namespace)
 - [Disclaimer & Regulatory Compliance](#disclaimer--regulatory-compliance)
@@ -194,7 +195,7 @@ The module's stock `V1.1` firmware supports physical CAN-bus UDS flashing on `0x
    ```
 3. Run the Python CAN flasher with the pre-built FaReFlash `.bin` file:
    ```bash
-   python3 fantic_can_flasher.py --iface can0 FaReFlash_v.0.0.56-alpha.bin
+   python3 fantic_can_flasher.py --iface can0 FaReFlash_<version>.bin
    ```
 4. **Automated Safe Flash Workflow:** The script automatically handles every step:
    * **Bus & Wakeup Detection:** Passively checks whether the module is connected to a live motorcycle harness (with active ECU wakeup PIDs such as `0x260`/`0x310`/`0x2F2`). On a bench setup without ECU traffic, it automatically starts a background wakeup/keep-alive sender so the module stays awake throughout the entire flash.
@@ -242,6 +243,25 @@ Because initial CAN-bus flashing writes to `ota_0`/`ota_1`, your original OEM `V
    * **Transport is already encrypted:** Wireless traffic between your phone/laptop and `FaReFlash-<SERIAL>` is encrypted at the Wi-Fi link layer by WPA2-PSK, and the SoftAP is OFF by default (on-demand only).
    * **No browser certificate warnings:** Public CAs cannot issue certificates for private IPs (`192.168.4.1`) or `.local` hostnames, so HTTPS would trigger red self-signed security warnings on every device.
    * **ESP32-C3 Flash, RAM & CPU headroom:** Avoiding a TLS server saves ~40–65 KB of flash inside the 1 MB OTA slot, avoids ~20–24 KB heap overhead per concurrent TLS socket, and eliminates 250–500 ms software ECC handshakes on the single-core RISC-V CPU.
+
+---
+
+## Latest Test Results
+
+Before release, each **FaReFlash** build is verified by an automated bench test suite running on an OEM gateway module connected to a CAN bus simulator and an Android test phone. Summary of the latest full test run (**`v.0.0.74-alpha`**, 2026-12-24):
+
+| Test Area | Result | Summary |
+| :--- | :---: | :--- |
+| **Firmware Installation (CAN-Bus)** | PASS | Flashed via `fantic_can_flasher.py` (`7,156` blocks, `~7 min`, `2.1 KB/s`, `0` retries), validated, booted on `ota_0`, serial `154204` & NVS intact. |
+| **OEM Compatibility Check** | PASS | Verified protocol and data compatibility against stock `V1.1` (`28` identical DIDs, `2` Clean-Room branding, `11` dynamic live/protocol diffs). |
+| **Features & Security (`32/32`)** | PASS | Live telemetry, dynamic 10 Hz driving simulation (`24/24` CAN IDs / `510` DBC-verified frames), OBD-II data, on-demand Wi-Fi, non-blocking BLE-OTA start (`61 ms`), sleep guard (`>12 s`), UDS `0x35` readback, and access guards passed. |
+| **Fault-Tolerance / Stress Test (`27/27`)** | PASS | Malformed and invalid CAN bus traffic handled without crashes or resets. |
+| **Sleep & Wakeup Cycles (`10/10`)** | PASS | Reliable shutdown (`9.90–10.05 s` after bus silence) and wakeup (`1.29–1.35 s`) across all cycles. |
+| **CAN Update Pre-Flight, Backup & Dump** | PASS | Supply voltage (`12.71 V`), serial number, NVS backup, and `nvs_es` partition dump (`16,384 B`) verified. |
+| **Android BLE Disconnect Test (`2/2`)** | PASS | Normal exit (`2x Back`) and swipe-kill stopped the stream in `0.10–0.30 s` and disconnected BLE in `4.21 s` on Pixel 9a. |
+| **Memory Corruption Recovery (`5/5`)** | PASS | Recovered cleanly with safe defaults after simulated memory errors; original module data (`nvs_es`) remained unchanged. |
+
+*Note: All automated bench, CAN-bus update, and Android BLE tests passed (`13/13`) on `v.0.0.74-alpha`. Review the safety warnings below before installing on a motorcycle.*
 
 ---
 
