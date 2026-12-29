@@ -1,5 +1,3 @@
-# << COMING SOON >>
-
 ## FaReFlash — Firmware for Fantic ESP32-C3 BLE/CAN Gateway Modules
 
 ![Target](https://img.shields.io/badge/Target-ESP32--C3%20%28RISC--V%29-blue.svg)
