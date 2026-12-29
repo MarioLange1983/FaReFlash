@@ -233,10 +233,11 @@ Because initial CAN-bus flashing writes to `ota_0`/`ota_1`, your original OEM `V
 
 1. Power on the motorcycle ignition (or 12 V bench supply).
 2. **Bluetooth:** The module continues advertising as `FanticCON-<SERIAL>` (unchanged, so existing BLE pairings continue working).
-3. **Wi-Fi SoftAP:**
+3. **Wi-Fi SoftAP & Bluetooth PIN Security:**
    * **SSID:** `FaReFlash-<SERIAL>` (e.g., `FaReFlash-154204`)
-   * **Default Password:** `fantic<SERIAL>` (WPA2-PSK, e.g., `fantic154204`)
+   * **Default Password:** `fantic<BT-PIN>` (WPA2-PSK, automatically derived from your 6-digit Bluetooth PIN set during CAN installation or in **`⚙️ Config`**; falls back to `fantic<SERIAL>` only when no BT PIN is set or after an emergency reset)
    * **URL:** `http://192.168.4.1` or `http://fareflash.local`
+   * **Emergency BT / Wi-Fi Reset (Sealed Modules):** Forgot your Bluetooth PIN? Either run `fantic_can_flasher.py --bt-reset` over the 4-pin CAN connector, use **`⚙️ Config` → BT Reset** in the Web Cockpit, or cycle the motorcycle ignition **5× ON/OFF** (each ON phase `< 25 s`, cleared automatically once running `≥ 25 s`) to clear all BLE bonds, disable the BT PIN, restore `fantic<SERIAL>`, and open a temporary 10-minute rescue SoftAP.
 4. **Recommended first step:** Open the **`ℹ️ Module Info`** tab and click **`💾 NVS Backup`** to download a copy of your module's serial number and calibration data.
 5. **Security & Power Tip:** Change the default Wi-Fi password in **`⚙️ Config`**, or disable the Wi-Fi SoftAP in **`⚙️ Config`** if you only use Bluetooth telemetry.
 6. **Why HTTP instead of HTTPS on the Local SoftAP?** The Web Cockpit intentionally uses plain **HTTP (`http://192.168.4.1`)** over the module's **WPA2-PSK (AES-CCMP)** SoftAP rather than self-signed HTTPS:
@@ -248,20 +249,21 @@ Because initial CAN-bus flashing writes to `ota_0`/`ota_1`, your original OEM `V
 
 ## Latest Test Results
 
-Before release, each **FaReFlash** build is verified by an automated bench test suite running on an OEM gateway module connected to a CAN bus simulator and an Android test phone. Summary of the latest full test run (**`v.0.0.74-alpha`**, 2026-12-24):
+Before release, each **FaReFlash** build is verified by an automated bench test suite running on an OEM gateway module connected to a CAN bus simulator and an Android test phone. Summary of the latest full test run (**`v.0.0.76-alpha`**, 2026-12-29, tested with **Fantic Analyzer `v.0.10.22-alpha`**):
 
 | Test Area | Result | Summary |
 | :--- | :---: | :--- |
-| **Firmware Installation (CAN-Bus)** | PASS | Flashed via `fantic_can_flasher.py` (`7,156` blocks, `~7 min`, `2.1 KB/s`, `0` retries), validated, booted on `ota_0`, serial `154204` & NVS intact. |
+| **Firmware Installation (CAN-Bus)** | PASS | Flashed via `fantic_can_flasher.py --bt-pin off` (`7,306` blocks, `~7 min`, `2.1 KB/s`, `0` retries), validated, booted on `ota_0`, serial `154204` & NVS intact. |
+| **Bluetooth PIN & `fantic<PIN>` Check (`3/3`)** | PASS | Configured PIN `123456` over CAN (`0xEE15`), verified `PIN Active` + `fantic<PIN>` Wi-Fi mode (`0xEE10=0x03`), and verified full reset (`--bt-reset`). |
 | **OEM Compatibility Check** | PASS | Verified protocol and data compatibility against stock `V1.1` (`28` identical DIDs, `2` Clean-Room branding, `11` dynamic live/protocol diffs). |
-| **Features & Security (`32/32`)** | PASS | Live telemetry, dynamic 10 Hz driving simulation (`24/24` CAN IDs / `510` DBC-verified frames), OBD-II data, on-demand Wi-Fi, non-blocking BLE-OTA start (`61 ms`), sleep guard (`>12 s`), UDS `0x35` readback, and access guards passed. |
+| **Features & Security (`34/34`)** | PASS | Live telemetry, dynamic 10 Hz driving simulation (`24/24` CAN IDs / `516` DBC-verified frames), OBD-II data, BT-PIN `0xEE15` guards, on-demand Wi-Fi, non-blocking BLE-OTA start (`60 ms`), sleep guard (`>12 s`), UDS `0x35` readback, and access guards passed. |
 | **Fault-Tolerance / Stress Test (`27/27`)** | PASS | Malformed and invalid CAN bus traffic handled without crashes or resets. |
-| **Sleep & Wakeup Cycles (`10/10`)** | PASS | Reliable shutdown (`9.90–10.05 s` after bus silence) and wakeup (`1.29–1.35 s`) across all cycles. |
-| **CAN Update Pre-Flight, Backup & Dump** | PASS | Supply voltage (`12.71 V`), serial number, NVS backup, and `nvs_es` partition dump (`16,384 B`) verified. |
-| **Android BLE Disconnect Test (`2/2`)** | PASS | Normal exit (`2x Back`) and swipe-kill stopped the stream in `0.10–0.30 s` and disconnected BLE in `4.21 s` on Pixel 9a. |
+| **Sleep & Wakeup Cycles (`10/10`)** | PASS | Reliable shutdown (`9.90–10.06 s` after bus silence) and wakeup (`1.29–1.37 s`) across all cycles. |
+| **CAN Update Pre-Flight, Backup & Dump** | PASS | Supply voltage (`12.67 V`), serial number, BT security status, NVS backup, and `nvs_es` partition dump (`16,384 B`) verified. |
+| **Android BLE Disconnect Test (`2/2`)** | PASS | Normal exit (`2x Back`) and swipe-kill stopped the stream in `0.10–0.50 s` and disconnected BLE in `4.20–4.31 s` on Pixel 9a (`Fantic Analyzer v.0.10.22-alpha`). |
 | **Memory Corruption Recovery (`5/5`)** | PASS | Recovered cleanly with safe defaults after simulated memory errors; original module data (`nvs_es`) remained unchanged. |
 
-*Note: All automated bench, CAN-bus update, and Android BLE tests passed (`13/13`) on `v.0.0.74-alpha`. Review the safety warnings below before installing on a motorcycle.*
+*Note: All automated bench, CAN-bus update, BT-PIN, and Android BLE tests passed (`16/16`) on `v.0.0.76-alpha`. Review the safety warnings below before installing on a motorcycle.*
 
 ---
 
@@ -293,10 +295,11 @@ All standard OEM DIDs (`0x0001`–`0x002C`, `0xE501`–`0xE506`) remain unchange
 | :--- | :---: | :---: | :--- |
 | **`0xFD0E`** | 4 B / 1 B | Read (`0x22`) / Write (`0x2E`) | On-Demand Wi-Fi SoftAP Control & Thermal/Brownout Guard (`[running, persistent, guard_flags, idle_rem_min]`; Write `0=OFF`, `1=On-Demand`, `2=Persistent`) |
 | **`0xEE01`** | Variable | Read (`0x22`) | FaReFlash Identity & Version string |
-| **`0xEE10`** | Variable | Read (`0x22`) | Wi-Fi SoftAP status & active SSID |
+| **`0xEE10`** | Variable | Read (`0x22`) | Wi-Fi SoftAP password mode (`0x01=fantic<SERIAL>`, `0x02=Custom`, `0x03=fantic<BT-PIN>`) & active SSID |
 | **`0xEE11`** | 37 B | Read (`0x22`) / Clear (`0x31 0x01 0xEE11`) | Gateway Health: Chip Temp (`0.1 °C`), Peak Temp (`0.1 °C`), Temp Status, 6 × 5-byte internal NVS DTC slots |
 | **`0xEE12`** | 32 B | Read (`0x22`) | Autonomous Blackbox Stats: Ignition cycles, engine run seconds, cold starts, peak RPM, max coolant temp, last/min cranking voltage (`mV`), avg/max charging voltage (`mV`), battery & charging health flags, unseen Freeze-Frame count |
 | **`0xEE13`** | `1 + N×22 B` | Read (`0x22`) / Routine (`0x31 0x01 0xEE13`) | Autonomous Blackbox Freeze-Frame Ring (up to 8 deduplicated snapshots: trigger type, source, 3-byte DTC, occurrence count, RPM, speed, coolant, TPS, gear, `Ubatt`, chip temp, odometer, uptime). Routine `opt=0x01` marks unseen as read; `opt=0xFF` clears ring |
+| **`0xEE15`** | 4 B / 7 B | Read (`0x22`) / Write (`0x2E`) / Routine (`0x31 0x01 0xEE15`) | Bluetooth LE PIN Security (LE Secure Connections + MITM + `fantic<PIN>` default Wi-Fi PW): Read returns `[pin_en, bonds, max_bonds, lockout_s]` (never plaintext PIN); Write `[en, d0..d5]` requires auth; Routine `opt=0x01` clears bonds, `opt=0xFF` full BT reset |
 | **`0xEE20`** | 2 B | Read / Stream (`0xE5C3`) | OBD-II Mode `0x01` Valid-PID Bitmask |
 | **`0xEE21`** | 1 B | Read / Stream (`0xE5C3`) | OBD-II Manifold Absolute Pressure (MAP, `kPa`) |
 | **`0xEE22`** | 1 B | Read / Stream (`0xE5C3`) | OBD-II Vehicle Speed (`km/h`) |
