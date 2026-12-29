@@ -689,6 +689,11 @@ def read_module_info(flasher: CanFlasher, hb: bytes | None) -> dict:
         "partition_name": "unknown",
         "dtc_count": None,
         "eol": None,
+        "bt_supported": False,
+        "bt_pin_en": False,
+        "bt_bonds": 0,
+        "bt_max_bonds": 3,
+        "bt_lockout": 0,
     }
 
     if not uds_ok:
@@ -738,6 +743,14 @@ def read_module_info(flasher: CanFlasher, hb: bytes | None) -> dict:
         info["ble_mac"] = ":".join(f"{b:02X}" for b in raw_mac[:6])
     else:
         info["ble_mac"] = ""
+
+    raw_bt = flasher.read_did(0xEE15, timeout=1.0)
+    if raw_bt and len(raw_bt) >= 4:
+        info["bt_supported"] = True
+        info["bt_pin_en"] = (raw_bt[0] != 0)
+        info["bt_bonds"] = raw_bt[1]
+        info["bt_max_bonds"] = raw_bt[2]
+        info["bt_lockout"] = raw_bt[3]
 
     # Switch to Extended Session for EOL/Calib/NVS backup (0xFD00/0xFD02/0xFD0F) & DTC count (0x19 0x01)
     try:
@@ -1182,6 +1195,14 @@ def print_preflight_summary(
     eol_str = C.ok("OK (159 bytes backed up)") if mod_info["eol"] else C.warn("NOT AVAILABLE")
     print(f"  EOL Backup 0xFD00 : {eol_str}")
 
+    if mod_info.get("bt_supported"):
+        bt_txt = (
+            C.ok(f"PIN Active ({mod_info['bt_bonds']}/{mod_info['bt_max_bonds']} bonds, Wi-Fi default: fantic<PIN>)")
+            if mod_info["bt_pin_en"]
+            else C.warn(f"Open / Just Works ({mod_info['bt_bonds']}/{mod_info['bt_max_bonds']} bonds)")
+        )
+        print(f"  BT Security       : {bt_txt}")
+
     if img_info:
         print(sep_dash)
         desc = f"{img_info['app_name']} {img_info['app_version']}".strip() or "ESP32-C3 App"
@@ -1193,6 +1214,14 @@ def print_preflight_summary(
 
     blockers: list[str] = []
     warnings: list[str] = []
+
+    if mod_info.get("bt_supported"):
+        bt_txt = (
+            C.ok(f"PIN Active ({mod_info['bt_bonds']}/{mod_info['bt_max_bonds']} bonds, Wi-Fi default: fantic<PIN>)")
+            if mod_info["bt_pin_en"]
+            else C.warn(f"Open / Just Works ({mod_info['bt_bonds']}/{mod_info['bt_max_bonds']} bonds)")
+        )
+        print(f"  BT Security       : {bt_txt}")
 
     if img_info:
         if img_info.get("sha256_verified"):
@@ -1309,6 +1338,68 @@ def print_preflight_summary(
     return (len(blockers) == 0), warnings, is_v203, low_voltage, ubatt_v
 
 
+def validate_bt_pin_arg(val: str) -> str:
+    s = val.strip().lower()
+    if s == "off":
+        return "off"
+    if len(s) == 6 and s.isdigit():
+        return s
+    raise ValueError("BT PIN must be 'off' or exactly 6 digits (000000-999999).")
+
+
+def apply_bt_pin_via_can(flasher: CanFlasher, pin_spec: str) -> tuple[bool, bytes | None]:
+    """Write DID 0xEE15 (BT PIN config) using Level 2 security and verify via 0x22 0xEE15."""
+    flasher.unlock_security(0x69, POLY_LEVEL2, session=0x03)
+    payload = b"\x00" if pin_spec == "off" else (b"\x01" + pin_spec.encode("ascii"))
+    ok = flasher.write_did(0xEE15, payload, timeout=2.5)
+    time.sleep(0.25)
+    st = flasher.read_did(0xEE15, timeout=1.5)
+    if ok and st and len(st) >= 4:
+        expected_en = 0 if pin_spec == "off" else 1
+        ok = (st[0] == expected_en)
+    return ok, st
+
+
+def reset_bt_via_can(flasher: CanFlasher, full: bool = True) -> tuple[bool, bytes | None]:
+    """Execute Routine 0x31 0x01 0xEE15 (0xFF=full reset, 0x01=bonds only)."""
+    flasher.unlock_security(0x69, POLY_LEVEL2, session=0x03)
+    opt = 0xFF if full else 0x01
+    resp = flasher.execute_uds(bytes([0x31, 0x01, 0xEE, 0x15, opt]), timeout=2.5)
+    ok = bool(resp and len(resp) >= 4 and resp[0] == 0x71 and resp[2] == 0xEE and resp[3] == 0x15)
+    time.sleep(0.25)
+    st = flasher.read_did(0xEE15, timeout=1.5)
+    return ok, st
+
+
+def prompt_mandatory_bt_pin(mod_info: dict) -> str | None:
+    """Prompt user for mandatory 6-digit BT PIN on initial install, or keep/change on update."""
+    already_active = bool(mod_info.get("bt_supported") and mod_info.get("bt_pin_en"))
+    print(f"\n{C.hdr('[Bluetooth & Wi-Fi Security PIN]')}")
+    if already_active:
+        print(
+            f" A 6-digit Bluetooth PIN is already active ({mod_info['bt_bonds']}/{mod_info['bt_max_bonds']} bonds).\n"
+            " Press [Enter] to keep the existing PIN & pairings, or enter a new 6-digit PIN."
+        )
+    else:
+        print(
+            " Please set a 6-digit Bluetooth PIN (000000-999999) for this module.\n"
+            " This protects Bluetooth LE (Passkey + MITM) and sets the default Wi-Fi password to fantic<PIN>."
+        )
+
+    while True:
+        p1 = input(" 6-digit Bluetooth PIN" + (" [Enter = keep]: " if already_active else ": ")).strip()
+        if already_active and p1 == "":
+            return None
+        if len(p1) != 6 or not p1.isdigit():
+            print(f" {C.err('Invalid PIN:')} Please enter exactly 6 digits (0-9).")
+            continue
+        p2 = input(" Confirm 6-digit Bluetooth PIN: ").strip()
+        if p1 != p2:
+            print(f" {C.err('Mismatch:')} The two PIN entries do not match. Try again.")
+            continue
+        return p1
+
+
 def flash_firmware(
     image_path: str | None,
     interface: str = CAN_INTERFACE,
@@ -1318,6 +1409,7 @@ def flash_firmware(
     forced_wake_id: int | None = None,
     force_unsupported: bool = False,
     backup_nvs_path: str | None = None,
+    bt_pin: str | None = None,
 ):
     print(C.hdr("=== Fantic e-Shock CAN UDS Firmware Flasher ==="))
     print(f"Interface:        {C.CYAN}{interface}{C.RESET}")
@@ -1468,6 +1560,10 @@ def flash_firmware(
             )
             sys.exit(1)
 
+        effective_bt_pin: str | None = bt_pin
+        if effective_bt_pin is None and not assume_yes:
+            effective_bt_pin = prompt_mandatory_bt_pin(mod_info)
+
         if not assume_yes or is_v203 or low_voltage:
             if is_v203:
                 prompt = f"\n{C.err('[DANGER: UNTESTED V2.03]')} Really proceed with flashing? [y/N]: "
@@ -1543,19 +1639,50 @@ def flash_firmware(
         print(f" {C.ok('RequestDownload accepted!')} maxBlockLength={max_block_len} -> payload={block_size} bytes/block")
 
         # ------------------------------------------------------------------
-        # Step 5: TransferData (0x36) loop
+        # Step 5: TransferData (0x36) loop (with ISO-TP loss retry recovery)
         # ------------------------------------------------------------------
         total_blocks = (total_len + block_size - 1) // block_size
         print(f"\n{C.hdr('[Step 5]')} Transferring {total_len} bytes in {total_blocks} blocks...")
         t_transfer = time.monotonic()
         block_seq = 1
+        retries_total = 0
 
         for i in range(total_blocks):
             chunk = firmware_data[i * block_size : (i + 1) * block_size]
             payload = bytes([0x36, block_seq & 0xFF]) + chunk
-            resp = flasher.execute_uds(payload, timeout=8.0)
-            if len(resp) < 2 or resp[0] != 0x76 or resp[1] != (block_seq & 0xFF):
-                raise RuntimeError(f"TransferData failed at block {i + 1} (seq {block_seq}): {resp.hex()}")
+            blk_ok = False
+            last_err: Exception | None = None
+            for attempt in range(4):
+                try:
+                    resp = flasher.execute_uds(payload, timeout=5.0)
+                    if len(resp) >= 2 and resp[0] == 0x76 and resp[1] == (block_seq & 0xFF):
+                        blk_ok = True
+                        break
+                    raise RuntimeError(f"TransferData failed at block {i + 1} (seq {block_seq}): {resp.hex()}")
+                except RuntimeError as e:
+                    # If a retry returns NRC 0x73 (WrongBlockSequenceCounter), the Gateway already
+                    # committed this block on the previous attempt and only the 0x76 ACK was lost.
+                    if attempt > 0 and "NRC 0x73" in str(e):
+                        retries_total += 1
+                        blk_ok = True
+                        break
+                    if attempt < 3 and "Timeout waiting for ISO-TP Flow Control" in str(e):
+                        last_err = e
+                        retries_total += 1
+                        time.sleep(1.25)  # Exceed Gateway 1.0s ISO-TP RX timeout so state resets cleanly
+                        flasher.drain()
+                        continue
+                    raise
+                except TimeoutError as e:
+                    last_err = e
+                    if attempt < 3:
+                        retries_total += 1
+                        time.sleep(1.25)  # Exceed Gateway 1.0s ISO-TP RX timeout so state resets cleanly
+                        flasher.drain()
+                        continue
+                    raise
+            if not blk_ok:
+                raise RuntimeError(f"TransferData failed at block {i + 1} (seq {block_seq}): {last_err}")
             block_seq = (block_seq + 1) & 0xFF
 
             if (i + 1) % 100 == 0 or (i + 1) == total_blocks:
@@ -1565,12 +1692,14 @@ def flash_firmware(
                 rate = bytes_sent / (elapsed * 1024.0)
                 filled = int(pct // 5)
                 bar = f"{C.GREEN}{'#' * filled}{C.DIM}{'-' * (20 - filled)}{C.RESET}"
+                retry_s = f" (retries: {retries_total})" if retries_total else ""
                 sys.stdout.write(
-                    f"\r [{bar}] {C.BOLD}{pct:5.1f}%{C.RESET} ({i + 1}/{total_blocks}) - {C.CYAN}{rate:.1f} KB/s{C.RESET} - {elapsed:.1f}s"
+                    f"\r [{bar}] {C.BOLD}{pct:5.1f}%{C.RESET} ({i + 1}/{total_blocks}) - {C.CYAN}{rate:.1f} KB/s{C.RESET} - {elapsed:.1f}s{retry_s}"
                 )
                 sys.stdout.flush()
 
-        print(f"\n {C.ok(f'All {total_blocks} blocks transferred in {time.monotonic() - t_transfer:.1f}s!')}")
+        retry_note = f" ({retries_total} ISO-TP retries recovered)" if retries_total else ""
+        print(f"\n {C.ok(f'All {total_blocks} blocks transferred in {time.monotonic() - t_transfer:.1f}s{retry_note}!')}")
 
         # ------------------------------------------------------------------
         # Step 6 & 7: RequestTransferExit (0x37) + Routine 0xFD02 (Finalize)
@@ -1697,6 +1826,22 @@ def flash_firmware(
                     print(f" {C.warn('Warning:')} Post-flash NVS restore failed: {e}")
             else:
                 print(f" {C.ok('Serial/NVS intact')} (Serial='{post_ser or '<none>'}', HW-Rev='{post_hw or '<none>'}').")
+
+            if effective_bt_pin is not None:
+                try:
+                    bt_ok, bt_st = apply_bt_pin_via_can(flasher, effective_bt_pin)
+                    if bt_ok:
+                        if effective_bt_pin == "off":
+                            print(f" {C.ok('Bluetooth PIN disabled (--bt-pin off)')} (BLE: Open / Just Works, Wi-Fi default: fantic{post_ser or saved_serial}).")
+                        else:
+                            print(
+                                f" {C.ok('Bluetooth PIN configured & verified')} (0xEE15: PIN Active, "
+                                f"default Wi-Fi password: fantic{effective_bt_pin})."
+                            )
+                    else:
+                        print(f" {C.warn('Warning:')} Failed to set/verify Bluetooth PIN via 0xEE15 (status={bt_st.hex() if bt_st else 'None'}).")
+                except Exception as e:
+                    print(f" {C.warn('Warning:')} Post-flash Bluetooth PIN setup failed: {e}")
 
             if flasher.clear_dtcs():
                 print(f" {C.ok('Post-flash Gateway DTCs cleared')} (0x14 FF FF FF).")
@@ -1962,6 +2107,17 @@ def main():
         help="Control FaReFlash Wi-Fi SoftAP via CAN 0xFD0E (off, on=10m on-demand, persist)",
     )
     grp_act.add_argument(
+        "--bt-pin",
+        default=None,
+        metavar="PIN|off",
+        help="Set 6-digit Bluetooth PIN (000000-999999, also sets default Wi-Fi PW to fantic<PIN>) or 'off' (standalone or with flash)",
+    )
+    grp_act.add_argument(
+        "--bt-reset",
+        action="store_true",
+        help="Reset Bluetooth PIN & clear all stored BLE bonds over CAN (Routine 0x31 0x01 0xEE15 0xFF)",
+    )
+    grp_act.add_argument(
         "--dump-factory",
         nargs="?",
         const="AUTO",
@@ -2005,6 +2161,27 @@ def main():
 
     if args.no_color:
         C.configure(False)
+
+    parsed_bt_pin: str | None = None
+    if args.bt_pin is not None:
+        try:
+            parsed_bt_pin = validate_bt_pin_arg(args.bt_pin)
+        except ValueError as e:
+            parser.error(str(e))
+
+    if args.bt_reset:
+        flasher = CanFlasher(args.iface)
+        try:
+            ok, st = reset_bt_via_can(flasher, full=True)
+            if ok:
+                print(f"{C.ok('[OK]')} Bluetooth PIN disabled & all BLE bonds cleared (0x31 0x01 0xEE15 0xFF).")
+            else:
+                print(f"{C.err('[FAIL]')} Bluetooth reset rejected or unsupported.")
+            if st and len(st) >= 4:
+                print(f"     0xEE15 Status: pin_en={st[0]}, bonds={st[1]}/{st[2]}, lockout={st[3]}s")
+            sys.exit(0 if ok else 1)
+        finally:
+            flasher.close()
 
     if args.wifi_mode is not None:
         mode_map = {"off": 0, "on": 1, "persist": 2}
@@ -2062,10 +2239,28 @@ def main():
         sys.exit(0)
 
     img = args.file_opt or args.image
+
+    if parsed_bt_pin is not None and not img and not args.check_only and args.backup_nvs is None:
+        flasher = CanFlasher(args.iface)
+        try:
+            ok, st = apply_bt_pin_via_can(flasher, parsed_bt_pin)
+            if ok:
+                if parsed_bt_pin == "off":
+                    print(f"{C.ok('[OK]')} Bluetooth PIN disabled (Open / Just Works).")
+                else:
+                    print(f"{C.ok('[OK]')} Bluetooth PIN set & verified (PIN Active; default Wi-Fi PW: fantic{parsed_bt_pin}).")
+            else:
+                print(f"{C.err('[FAIL]')} Bluetooth PIN update failed or rejected.")
+            if st and len(st) >= 4:
+                print(f"     0xEE15 Status: pin_en={st[0]}, bonds={st[1]}/{st[2]}, lockout={st[3]}s")
+            sys.exit(0 if ok else 1)
+        finally:
+            flasher.close()
+
     # If --backup-nvs is used standalone without a firmware image, run in safe check-only + backup mode
     effective_check_only = args.check_only or (args.backup_nvs is not None and not img)
     if not effective_check_only and not img:
-        parser.error("Please provide a firmware .bin file, or use --info / --backup-nvs / --restore-nvs / --wifi-mode.")
+        parser.error("Please provide a firmware .bin file, or use --info / --backup-nvs / --restore-nvs / --wifi-mode / --bt-pin / --bt-reset.")
 
     flash_firmware(
         img,
@@ -2076,6 +2271,7 @@ def main():
         forced_wake_id=args.wake_id,
         force_unsupported=args.force,
         backup_nvs_path=args.backup_nvs,
+        bt_pin=parsed_bt_pin,
     )
 
 
